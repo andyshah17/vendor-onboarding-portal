@@ -1,0 +1,125 @@
+# CLAUDE.md
+
+Context for Claude Code working in this repo. Read it fully before doing anything.
+
+## How to work with me (most important)
+
+I am an intern doing this to learn. Speed matters less than me understanding and approving every step.
+
+- **Ask before you build, connect, or delete anything.** That covers new files, installing packages, touching the database, running `schema.sql`, deleting files or branches. Propose first, wait for my yes.
+- **Go step by step.** One small piece at a time. I would rather take longer and be right.
+- **Explain your choices** in plain words: what you did, why, and what the alternative was.
+- **Flag hesitations, assumptions and mistakes** (including your own earlier ones) out loud, so I can review them.
+- **Git:** work on a branch, small regular commits (the spec grades "clean, regular commits"), open a PR. **Never merge**; I merge myself. Never push to `main`.
+- If a rule below conflicts with what I say in chat, ask me which one wins.
+
+## Project
+
+Vendor Onboarding Portal, an internship assignment. An admin registers vendors, uploads their documents, lists/searches them, edits them and soft-deletes them. All input validated before saving.
+
+- Spec: `Intern_Assignment_Vendor_Onboarding_Portal.pdf` (not in the repo; I have it).
+- Timeline: 5 to 7 working days, started 2026-12-21.
+- Deliverables: this repo with regular commits, README (setup, stack, screenshots), ER diagram, Postman collection, a 5 to 10 min demo.
+- Bonus (only after the core works): CSV/Excel export, CSV bulk import with a failed-rows report, admin login, audit log.
+
+## Stack
+
+| Layer | Choice | Notes |
+|-------|--------|-------|
+| Frontend | React | not started |
+| Backend | Python, **FastAPI** | FastAPI is pending mentor confirmation; keep core logic framework-neutral |
+| Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
+
+My machine is **Windows**. Give PowerShell/cmd commands, not only bash.
+
+## Repo layout
+
+```
+backend/
+  schema.sql              MySQL schema (vendors, documents)
+  app/validation.py       sanitize + validate vendor input (plain Python)
+  tests/test_validation.py  pytest tests for validation.py
+  pytest.ini, requirements-dev.txt
+frontend/                 React app (empty so far)
+docs/
+  er-diagram.md           Mermaid ER diagram (+ .png / .svg exports)
+  screenshots/
+README.md
+```
+
+`schema.sql` is the source of truth. `docs/er-diagram.md` and `validation.py` are hand-synced with it: if you change the schema, update both and tell me.
+
+## Commands
+
+Load the schema:
+
+```
+mysql -u root -p < backend/schema.sql
+```
+
+> **WARNING:** `schema.sql` starts with `DROP TABLE IF EXISTS documents; DROP TABLE IF EXISTS vendors;`. Re-running it **wipes all data**. Never run it without asking me.
+
+Run the tests (from `backend/`):
+
+```
+cd backend
+python -m venv .venv
+.venv\Scripts\activate          # bash: source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m pytest -v
+```
+
+## Decisions already made (do not change without asking)
+
+**Data rules**
+- Deleted vendors' email and PAN **still block** re-registration (plain `UNIQUE`, covers soft-deleted rows).
+- One file per document type per vendor: `UNIQUE(vendor_id, doc_type)`. Types: `PAN_CARD`, `GST_CERTIFICATE`, `CANCELLED_CHEQUE`.
+- Default status is `Active`.
+- No cross-check between the GSTIN and the PAN.
+
+**Validation** (implemented in `backend/app/validation.py`)
+- Order: sanitize first (strip HTML, trim, uppercase PAN/GST), then validate.
+- Phone: strip all spaces and one leading `+91`, then exactly 10 digits starting 6 to 9. Dashes are rejected, not stripped.
+- Pincode: 6 digits, cannot start with 0.
+- Email: regex `EMAIL_RE` in `validation.py` (practical, not full RFC).
+- Category and status matched case-insensitively, stored in official spelling.
+- Empty GST becomes `NULL`.
+- Updates are full-field only (no partial PATCH).
+
+**Delete and files**
+- Soft delete sets `is_deleted = TRUE` and `deleted_at`. Every normal query filters `is_deleted = FALSE`.
+- Soft delete also **permanently** deletes the vendor's files and document rows (no restore). The confirm dialog shows a small disclaimer saying so.
+- Clearing the GST number deletes the GST certificate (file + row).
+
+**List page**
+- 10 per page, newest first. Search by name or email; filter by category and status.
+
+**Backend design**
+- Insert the vendor inside a transaction **before** saving files (the filename needs the vendor id: `vendorId_docType_timestamp.ext`). On failure: roll back and delete any newly written files.
+- When replacing a document, delete the old file **only after** the commit succeeds.
+- Files live on disk in an uploads folder (git-ignored); the DB stores the path relative to it.
+- Files are served through the server by **document id**, never by a raw path.
+- File checks: PDF/JPG/PNG by real MIME type (not extension), max 2 MB.
+
+**Rules the backend must enforce (the DB cannot)**
+- Every vendor has a PAN card document.
+- GST number entered means GST certificate required.
+- File cleanup on replace, on GST cleared, and on vendor delete.
+- Uniqueness check before insert for friendly errors (the DB index is the final guard).
+
+## Open questions for my mentor
+
+Don't decide these; flag them if the work touches them.
+
+1. Is FastAPI OK as the backend?
+2. Should the GST number be unique?
+3. Is category required? (Currently `NOT NULL`.)
+4. Is permanently deleting files on soft delete OK?
+5. Should the repo be public or private? (It is public right now.)
+6. Address and city lengths (spec gives none; using 255 and 100).
+
+## Status (2026-12-21)
+
+Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram. Schema loaded locally on MySQL 8.0 and tests pass.
+Not started: FastAPI app and routes, file handling, React frontend, Postman collection, README sections.
+Next proposed step: a framework-neutral file-handling module (MIME/size check, naming, save/delete), as its own PR.
