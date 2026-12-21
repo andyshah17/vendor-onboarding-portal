@@ -62,7 +62,10 @@ _TODO_
 
 ## Database design (ER diagram)
 
-_TODO: add `docs/er-diagram.png` and link it here._
+Two tables, `vendors` and `documents`: one vendor has many documents (at most one of each type).
+Full diagram with every column, type, key and enum: [`docs/er-diagram.md`](docs/er-diagram.md).
+
+![ER diagram](docs/er-diagram.png)
 
 ## Validation rules
 
