@@ -40,7 +40,13 @@ docs/       ER diagram, screenshots, design notes
 
 ### Database
 
-_TODO_
+The schema is in [`backend/schema.sql`](backend/schema.sql) (needs MySQL 8.0.16+). Load it with:
+
+```bash
+mysql -u root -p < backend/schema.sql
+```
+
+This creates the `vendor_portal` database with two tables, `vendors` and `documents`. Running it again drops both tables and all their data.
 
 ### Backend
 

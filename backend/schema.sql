@@ -1,0 +1,236 @@
+-- =====================================================================
+-- Vendor Onboarding Portal: MySQL schema
+-- Target: MySQL 8.0.16 or newer (CHECK constraints are only enforced
+--         from 8.0.16; older versions silently ignore them).
+--
+-- How to load it:
+--   mysql -u root -p < backend/schema.sql
+--
+-- WARNING: this file DROPS the two tables first, so running it again
+-- wipes all vendor data. That is handy while developing; never run it
+-- against a database whose data you want to keep.
+--
+-- Two tables:
+--   vendors    one row per vendor (soft-deleted rows stay in the table)
+--   documents  uploaded files; one vendor has many documents
+--
+-- Rule of thumb used below:
+--   * The BACKEND (FastAPI) is the main place where input is validated
+--     and cleaned (trim spaces, uppercase PAN/GST, strip HTML, strip +91
+--     from phone). It gives the user friendly, field-level errors.
+--   * The DATABASE is the last safety net. The CHECK constraints here
+--     repeat the most important format rules, so that even a bug in the
+--     backend (or someone typing SQL by hand) cannot store bad data.
+-- =====================================================================
+
+-- utf8mb4 = full Unicode (names in Hindi, emoji, etc.).
+-- utf8mb4_0900_ai_ci = MySQL 8's default collation. "ci" means
+-- case-insensitive comparisons, so 'Foo@x.com' = 'foo@x.com'.
+-- That matters for the UNIQUE email index further down.
+CREATE DATABASE IF NOT EXISTS vendor_portal
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_0900_ai_ci;
+
+USE vendor_portal;
+
+-- Drop the child table first: documents points at vendors, so MySQL
+-- refuses to drop vendors while documents still references it.
+DROP TABLE IF EXISTS documents;
+DROP TABLE IF EXISTS vendors;
+
+
+-- ---------------------------------------------------------------------
+-- vendors
+-- ---------------------------------------------------------------------
+CREATE TABLE vendors (
+    -- Surrogate key. UNSIGNED because ids are never negative, which
+    -- doubles the usable range. The id is also used in uploaded file
+    -- names (vendorId_docType_timestamp.pdf).
+    id            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+
+    -- Spec: required, 3-100 characters.
+    -- VARCHAR(100) caps the length; the CHECK enforces the minimum.
+    -- CHAR_LENGTH counts characters, LENGTH would count bytes (a Hindi
+    -- letter is 3 bytes), so CHAR_LENGTH is the right one here.
+    name          VARCHAR(100)  NOT NULL,
+
+    -- Spec: required, valid format, unique.
+    -- 254 is the longest valid email address (RFC 5321).
+    -- Full format checking is left to the backend (Pydantic EmailStr);
+    -- a regex for "valid email" in SQL is either too loose or wrong.
+    -- The DB only checks there is something@something.
+    email         VARCHAR(254)  NOT NULL,
+
+    -- Stored as exactly 10 digits, first digit 6-9 (Indian mobile).
+    -- The backend strips spaces and a leading +91 BEFORE saving, so
+    -- '+91 98765 43210' is stored as '9876543210'.
+    -- CHAR (fixed length) instead of VARCHAR because it is always 10.
+    -- Text, not a number: a number type would happily accept 123.
+    phone         CHAR(10)      NOT NULL,
+
+    -- Spec: format ABCDE1234F, unique. Backend uppercases it first.
+    pan_number    CHAR(10)      NOT NULL,
+
+    -- Spec: optional, 15-character GSTIN. NULL means "not entered".
+    -- Backend must turn an empty string '' into NULL before saving,
+    -- otherwise the CHECK below rejects ''.
+    -- Not UNIQUE: the spec does not ask for it (see PR notes).
+    gst_number    CHAR(15)      NULL,
+
+    -- Spec: dropdown with four fixed values. ENUM makes MySQL reject
+    -- anything else. Downside: adding a category later needs an
+    -- ALTER TABLE (fine for this project).
+    category      ENUM('IT', 'Logistics', 'Manufacturing', 'Services') NOT NULL,
+
+    -- Spec: required. Lengths are my choice; the spec gives none.
+    address       VARCHAR(255)  NOT NULL,
+    city          VARCHAR(100)  NOT NULL,
+
+    -- Spec: 6 digits, stored as text. Decision: cannot start with 0
+    -- (no Indian PIN code does). Text, not INT, so it is never
+    -- treated as a number and always has exactly 6 characters.
+    pincode       CHAR(6)       NOT NULL,
+
+    -- Spec: Active / Inactive. Decision: new vendors start Active.
+    status        ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
+
+    -- Soft delete (spec section 3). Deleting a vendor does NOT remove
+    -- the row; it sets is_deleted = TRUE and deleted_at = now.
+    -- Every normal query must add  WHERE is_deleted = FALSE.
+    -- BOOLEAN in MySQL is really TINYINT(1): FALSE = 0, TRUE = 1.
+    is_deleted    BOOLEAN       NOT NULL DEFAULT FALSE,
+    deleted_at    DATETIME      NULL,
+
+    -- Set automatically by MySQL (spec: "set automatically").
+    -- created_at: filled once when the row is inserted.
+    -- updated_at: refreshed on EVERY update of the row, including the
+    --             soft delete itself.
+    -- DATETIME rather than TIMESTAMP: TIMESTAMP stops working in 2038
+    -- and silently converts between time zones. Times are stored in
+    -- the MySQL server's time zone; keep that set to one value (UTC
+    -- recommended) so they stay comparable.
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP
+                                ON UPDATE CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+
+    -- Uniqueness. Decision: a soft-deleted vendor's email and PAN still
+    -- block new registrations, so a plain UNIQUE (covering deleted rows
+    -- too) is exactly right.
+    -- The backend should still check for duplicates first, to show a
+    -- nice "email already registered" error; this index is the guard
+    -- against two requests racing each other.
+    UNIQUE KEY uq_vendors_email (email),
+    UNIQUE KEY uq_vendors_pan   (pan_number),
+
+    -- Speeds up the vendor list: "not deleted, newest first".
+    INDEX idx_vendors_list (is_deleted, created_at),
+
+    -- ---------------- CHECK constraints (safety net) ----------------
+    -- Note the 'c' flag in REGEXP_LIKE(..., 'c'): it makes the match
+    -- case-SENSITIVE. Without it, because the column collation is
+    -- case-insensitive, [A-Z] would also accept lowercase letters and
+    -- 'abcde1234f' would pass the PAN check.
+
+    CONSTRAINT chk_vendors_name_len
+        CHECK (CHAR_LENGTH(TRIM(name)) BETWEEN 3 AND 100),
+
+    CONSTRAINT chk_vendors_email_shape
+        CHECK (email LIKE '_%@_%._%'),
+
+    CONSTRAINT chk_vendors_phone
+        CHECK (REGEXP_LIKE(phone, '^[6-9][0-9]{9}$')),
+
+    -- 5 letters, 4 digits, 1 letter. Uppercase only.
+    CONSTRAINT chk_vendors_pan
+        CHECK (REGEXP_LIKE(pan_number, '^[A-Z]{5}[0-9]{4}[A-Z]$', 'c')),
+
+    -- GSTIN layout: 2-digit state code, 10-char PAN, 1 entity number
+    -- (1-9 or A-Z), the letter Z, 1 checksum character.
+    -- Only the format is checked, not the checksum and not that the
+    -- embedded PAN matches pan_number (decision: no cross-check).
+    -- A NULL makes a CHECK pass, so "no GST number" is allowed.
+    CONSTRAINT chk_vendors_gst
+        CHECK (REGEXP_LIKE(gst_number,
+               '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$', 'c')),
+
+    CONSTRAINT chk_vendors_address_not_blank
+        CHECK (TRIM(address) <> ''),
+
+    CONSTRAINT chk_vendors_city_not_blank
+        CHECK (TRIM(city) <> ''),
+
+    -- 6 digits, first one 1-9.
+    CONSTRAINT chk_vendors_pincode
+        CHECK (REGEXP_LIKE(pincode, '^[1-9][0-9]{5}$')),
+
+    -- The two soft-delete columns must agree: either "alive" (FALSE +
+    -- no date) or "deleted" (TRUE + a date). Stops half-done deletes.
+    CONSTRAINT chk_vendors_soft_delete
+        CHECK ((is_deleted = FALSE AND deleted_at IS NULL)
+            OR (is_deleted = TRUE  AND deleted_at IS NOT NULL))
+) ENGINE = InnoDB;   -- InnoDB: needed for foreign keys and transactions
+
+
+-- ---------------------------------------------------------------------
+-- documents
+-- ---------------------------------------------------------------------
+-- One vendor -> many documents (one-to-many).
+-- The file itself lives on disk; this table only stores WHERE it is.
+CREATE TABLE documents (
+    id            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+
+    -- Which vendor owns this file. Same type as vendors.id (a foreign
+    -- key requires matching types, including UNSIGNED).
+    vendor_id     INT UNSIGNED  NOT NULL,
+
+    -- The three document kinds from spec section 2.2.
+    doc_type      ENUM('PAN_CARD', 'GST_CERTIFICATE', 'CANCELLED_CHEQUE') NOT NULL,
+
+    -- Path RELATIVE to the uploads folder, e.g.
+    --   '12_PAN_CARD_20261221093015.pdf'
+    -- Relative, so moving the uploads folder (or the whole project)
+    -- only means changing one setting, not every row.
+    -- UNIQUE: two rows must never point at the same file, otherwise
+    -- deleting one document would delete the other one's file.
+    file_path     VARCHAR(255)  NOT NULL,
+
+    uploaded_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+
+    -- Decision: one file per document type per vendor. Replacing a
+    -- document = UPDATE this row's file_path (or delete + insert), and
+    -- MySQL rejects a second PAN_CARD row for the same vendor.
+    -- This index also serves the foreign key below, so no extra index
+    -- on vendor_id is needed (vendor_id is its first column).
+    UNIQUE KEY uq_documents_vendor_type (vendor_id, doc_type),
+    UNIQUE KEY uq_documents_file_path   (file_path),
+
+    -- vendor_id must point at a real vendor.
+    -- ON DELETE CASCADE: if a vendor row were ever HARD-deleted, its
+    -- document rows would go with it. With soft delete the vendor row
+    -- is never removed, so this does not fire in normal use: the
+    -- backend deletes the files and the document rows itself when it
+    -- soft-deletes a vendor (decision: files + rows removed, no restore).
+    -- RESTRICT on update: vendor ids never change.
+    CONSTRAINT fk_documents_vendor
+        FOREIGN KEY (vendor_id) REFERENCES vendors (id)
+        ON DELETE CASCADE
+        ON UPDATE RESTRICT
+) ENGINE = InnoDB;
+
+
+-- ---------------------------------------------------------------------
+-- Rules the database CANNOT enforce (backend must do these)
+-- ---------------------------------------------------------------------
+-- 1. Every vendor must have a PAN_CARD document.
+--    (A rule across two tables; CHECK only sees one row.)
+-- 2. If gst_number is filled in, a GST_CERTIFICATE document is required.
+-- 3. If gst_number is cleared, delete the GST_CERTIFICATE row + file.
+-- 4. Sanitising: trim spaces, uppercase PAN/GST, strip HTML tags,
+--    strip spaces and leading +91 from phone, '' -> NULL for GST.
+-- 5. File type (real MIME type: PDF/JPG/PNG) and size (max 2 MB).
+-- 6. Soft delete must, in one go: set is_deleted/deleted_at, delete
+--    the vendor's document rows, and delete the files from disk.
