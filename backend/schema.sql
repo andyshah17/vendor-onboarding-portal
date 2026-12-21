@@ -56,8 +56,9 @@ CREATE TABLE vendors (
 
     -- Spec: required, valid format, unique.
     -- 254 is the longest valid email address (RFC 5321).
-    -- Full format checking is left to the backend (Pydantic EmailStr);
-    -- a regex for "valid email" in SQL is either too loose or wrong.
+    -- Full format checking is left to the backend (the EMAIL_RE regex
+    -- in backend/app/validation.py); a regex for "valid email" in SQL
+    -- is either too loose or wrong.
     -- The DB only checks there is something@something.
     email         VARCHAR(254)  NOT NULL,
 

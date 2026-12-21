@@ -1,0 +1,74 @@
+# ER diagram
+
+Database design for the Vendor Onboarding Portal, drawn from [`backend/schema.sql`](../backend/schema.sql).
+If the two ever disagree, `schema.sql` is the truth and this page needs updating.
+
+Static exports of the same diagram: [PNG](er-diagram.png) · [SVG](er-diagram.svg)
+
+```mermaid
+erDiagram
+    vendors ||--o{ documents : "owns (0 to 3)"
+
+    vendors {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        VARCHAR(100) name "NOT NULL, 3-100 chars"
+        VARCHAR(254) email UK "NOT NULL, uq_vendors_email"
+        CHAR(10) phone "NOT NULL, 10 digits, starts 6-9"
+        CHAR(10) pan_number UK "NOT NULL, ABCDE1234F, uq_vendors_pan"
+        CHAR(15) gst_number "NULL allowed, GSTIN format"
+        ENUM category "NOT NULL: IT, Logistics, Manufacturing, Services"
+        VARCHAR(255) address "NOT NULL, not blank"
+        VARCHAR(100) city "NOT NULL, not blank"
+        CHAR(6) pincode "NOT NULL, 6 digits, not starting 0"
+        ENUM status "NOT NULL: Active, Inactive. Default Active"
+        BOOLEAN is_deleted "NOT NULL, default FALSE (soft delete)"
+        DATETIME deleted_at "NULL, set together with is_deleted"
+        DATETIME created_at "NOT NULL, default CURRENT_TIMESTAMP"
+        DATETIME updated_at "NOT NULL, ON UPDATE CURRENT_TIMESTAMP"
+    }
+
+    documents {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED vendor_id FK,UK "NOT NULL, refs vendors.id, CASCADE. UK with doc_type"
+        ENUM doc_type UK "NOT NULL: PAN_CARD, GST_CERTIFICATE, CANCELLED_CHEQUE. UK with vendor_id"
+        VARCHAR(255) file_path UK "NOT NULL, unique on its own, relative to uploads folder"
+        DATETIME uploaded_at "NOT NULL, default CURRENT_TIMESTAMP"
+    }
+```
+
+## How to read it
+
+- **PK** primary key, **FK** foreign key, **UK** part of a unique key.
+- `INT_UNSIGNED` means `INT UNSIGNED` (Mermaid does not allow a space inside a type name).
+- `ENUM` columns list their allowed values in the last column.
+- The line between the tables is crow's foot notation: one vendor (two bars) owns zero or more documents (circle + fork).
+
+## Keys and constraints
+
+| Table | Key | Columns | What it enforces |
+|-------|-----|---------|------------------|
+| vendors | `PRIMARY KEY` | `id` | One row per vendor |
+| vendors | `uq_vendors_email` | `email` | No two vendors share an email. Covers soft-deleted rows too, and is case-insensitive (collation `utf8mb4_0900_ai_ci`) |
+| vendors | `uq_vendors_pan` | `pan_number` | No two vendors share a PAN. Covers soft-deleted rows too |
+| vendors | `idx_vendors_list` (plain index, not unique) | `is_deleted, created_at` | Speeds up the "not deleted, newest first" list |
+| documents | `PRIMARY KEY` | `id` | One row per uploaded file |
+| documents | `uq_documents_vendor_type` | `vendor_id, doc_type` | One file per document type per vendor, so at most 3 documents per vendor |
+| documents | `uq_documents_file_path` | `file_path` | Two rows never point at the same file |
+| documents | `fk_documents_vendor` | `vendor_id` → `vendors.id` | `ON DELETE CASCADE`, `ON UPDATE RESTRICT` |
+
+The CHECK constraints (name length, phone, PAN, GSTIN, pincode, email shape, non-blank address/city, soft-delete consistency) are listed and explained in `schema.sql`.
+
+## Relationship: vendors 1 to many documents
+
+- A vendor can have 0 to 3 document rows: `PAN_CARD`, `GST_CERTIFICATE`, `CANCELLED_CHEQUE`, at most one of each.
+- The diagram shows "zero or more" because that is all the database enforces. "Every vendor has a PAN card" and "a GST number needs a GST certificate" are backend rules (the database cannot check a rule across two tables).
+- Soft-deleting a vendor keeps the `vendors` row. The backend deletes that vendor's document rows and files itself. `ON DELETE CASCADE` only fires if a vendor row is ever hard-deleted.
+
+## Regenerating the PNG and SVG
+
+Copy the Mermaid block above into a file such as `er.mmd`, then:
+
+```bash
+npx @mermaid-js/mermaid-cli -i er.mmd -o docs/er-diagram.svg -b white
+npx @mermaid-js/mermaid-cli -i er.mmd -o docs/er-diagram.png -b white -s 2
+```
