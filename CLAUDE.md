@@ -45,7 +45,7 @@ Vendor Onboarding Portal, an internship assignment. An admin registers vendors, 
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Frontend | React | not started |
+| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list page done (T6a); no UI library, no TypeScript (decided 2026-12-22) |
 | Backend | Python, **FastAPI** | approved by my mentor; keep core logic framework-neutral |
 | Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
 
@@ -59,7 +59,10 @@ backend/
   app/validation.py       sanitize + validate vendor input (plain Python)
   tests/test_validation.py  pytest tests for validation.py
   pytest.ini, requirements-dev.txt
-frontend/                 React app (empty so far)
+frontend/
+  src/api.js              all calls to the backend; checks every answer's shape
+  src/pages/              one component per page (VendorListPage.jsx, ...)
+  src/ErrorBoundary.jsx   shows a message instead of a blank page on a render crash
 .claude/agents/           role agents (scrum-master, backend-dev, frontend-dev, qa-tester)
 docs/
   board.md                task board kept by scrum-master
@@ -91,6 +94,22 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 python -m pytest -v
 ```
+
+Run the API (from `backend/`): `python -m uvicorn app.main:app --reload`, then http://127.0.0.1:8000/docs.
+
+Frontend (from `frontend/`; Node 24, npm 11):
+
+```
+npm install        # first time, or after package.json changes
+npm run dev        # http://localhost:5173 (the backend must be running on :8000)
+npm test           # Vitest, no backend needed (fetch is mocked)
+npm run build
+npm run lint       # oxlint
+```
+
+- `npm run preview` serves on port 4173, which the backend's CORS setting does not allow; use `npm run dev`.
+- Windows quirk: if Vitest fails every file with "failed to find the current suite", the terminal opened the folder as `C:\...`; open it as `c:\...` (lowercase drive) and rerun.
+- QA's frontend tests are named `*.qa.test.js(x)` (also `*.qa2.test.*`, `*.qa3.test.*`); developers never edit them, the same rule as `*_qa.py`.
 
 ## Decisions already made (do not change without asking)
 
@@ -168,4 +187,5 @@ No open questions right now. If a new one comes up, list it here instead of deci
 Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema, agent team (PR 7), file handling `app/files.py` (PR 8). Local database has the unique GST key (checked 2026-12-22).
 Backend complete: create (PR 9), list/detail/document view and download (PR 10), edit and soft delete (T5 PR). All six endpoints are in the Postman collection and `backend/README.md`.
 **MySQL setup:** the app logs in as `vendor_app` (rows only on `vendor_portal`, full rights on `vendor_portal_test`). Settings live in the git-ignored `backend/.env`; agents point `VENDOR_PORTAL_ENV_FILE` at it and never print it. Database tests run only against `vendor_portal_test` and are skipped if MySQL is unreachable.
-Not started: React frontend (T6, next), README sections, screenshots, the discussion doc and demo prep (T7). See `docs/board.md`.
+Frontend: split into T6a-T6d. T6a (setup + vendor list) in the T6a PR. Next: T6b create form, T6c detail page, T6d edit + delete.
+Not started: README sections, screenshots, the discussion doc and demo prep (T7). See `docs/board.md`.
