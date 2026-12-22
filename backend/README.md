@@ -1,6 +1,8 @@
 # Backend
 
-FastAPI application (framework pending mentor confirmation). Code goes here.
+FastAPI application (approved by the mentor). The rules live in plain-Python
+modules (`app/validation.py`, `app/files.py`, `app/vendors.py`); `app/main.py`
+only turns HTTP requests into calls to them.
 
 ## Validation
 
@@ -20,3 +22,69 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install -r requirements-dev.txt
 python -m pytest -v
 ```
+
+## Running the API
+
+1. Create `backend/.env` from the example and fill in your MySQL login.
+   `.env` is git-ignored; never commit it.
+
+   PowerShell:
+
+   ```powershell
+   cd backend
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+   bash:
+
+   ```bash
+   cd backend
+   cp .env.example .env
+   ```
+
+2. Install and start the server from `backend/`:
+
+   PowerShell:
+
+   ```powershell
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   uvicorn app.main:app --reload
+   ```
+
+   bash:
+
+   ```bash
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   uvicorn app.main:app --reload
+   ```
+
+The API is then at http://localhost:8000 (interactive docs at
+http://localhost:8000/docs). Uploaded files go to `backend/uploads/`
+(git-ignored) unless `UPLOAD_DIR` says otherwise.
+
+To use a settings file somewhere else, set `VENDOR_PORTAL_ENV_FILE` to its
+path. Real environment variables override values from the file.
+
+Postman: import `postman/vendor-portal.postman_collection.json`. The
+`baseUrl` variable defaults to `http://localhost:8000`.
+
+## Tests need MySQL
+
+The tests in `test_vendors.py` and `test_api_vendors.py` use a separate
+database, `vendor_portal_test` (the `TEST_DB_NAME` setting). They rebuild
+its tables from `schema.sql` at the start of each run and empty them
+between tests, so they never touch `vendor_portal`. As a safety check, the
+run stops if `TEST_DB_NAME` does not end in `_test`.
+
+The test database must exist, and the `.env` login needs full rights on it:
+
+```sql
+CREATE DATABASE IF NOT EXISTS vendor_portal_test
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+```
+
+If there is no `.env` file or MySQL is not reachable, those tests are
+**skipped** and the plain-Python tests still run.
