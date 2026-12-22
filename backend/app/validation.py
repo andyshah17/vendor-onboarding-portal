@@ -142,7 +142,7 @@ def normalize_phone(value: str) -> str:
     return value
 
 
-def _pick_choice(value: str, choices: tuple[str, ...]) -> str | None:
+def pick_choice(value: str, choices: tuple[str, ...]) -> str | None:
     """Match a dropdown value ignoring case and return the official spelling.
 
     'it' -> 'IT', 'logistics' -> 'Logistics'. Returns None if no match.
@@ -254,7 +254,7 @@ def validate_vendor(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str
         if category == "":
             errors["category"] = "Category is required."
         else:
-            picked = _pick_choice(category, CATEGORIES)
+            picked = pick_choice(category, CATEGORIES)
             if picked is None:
                 errors["category"] = "Category must be one of: " + ", ".join(CATEGORIES) + "."
             else:
@@ -291,7 +291,7 @@ def validate_vendor(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str
         if status == "":
             clean["status"] = DEFAULT_STATUS
         else:
-            picked = _pick_choice(status, STATUSES)
+            picked = pick_choice(status, STATUSES)
             if picked is None:
                 errors["status"] = "Status must be Active or Inactive."
             else:

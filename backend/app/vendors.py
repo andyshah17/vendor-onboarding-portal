@@ -38,7 +38,7 @@ from typing import Any
 import pymysql
 
 from app.files import check_file, delete_file, make_filename, resolve_upload_path, save_file
-from app.validation import CATEGORIES, STATUSES, _pick_choice, validate_vendor
+from app.validation import CATEGORIES, STATUSES, pick_choice, validate_vendor
 
 # Form field name -> documents.doc_type. The order here is the order the
 # files are saved and the documents are listed in the result.
@@ -294,7 +294,7 @@ def validate_list_params(raw: dict[str, str | None]) -> tuple[dict[str, Any], di
         value = (raw.get(field) or "").strip()
         if not value:
             continue
-        picked = _pick_choice(value, choices)
+        picked = pick_choice(value, choices)
         if picked is None:
             errors[field] = message
         else:
