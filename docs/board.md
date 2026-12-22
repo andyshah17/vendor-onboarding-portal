@@ -36,3 +36,9 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 |---|---|---|---|---|---|
 
 ## Standups
+
+### 2026-12-22
+
+- **Done since last standup:** Agent team setup built on branch `claude/agent-team`: role agents (scrum-master, backend-dev, frontend-dev, qa-tester), this board, tech-lead rules in CLAUDE.md. Not yet pushed or merged.
+- **Doing next:** Nothing on the board has started; T1 to T8 are in Backlog.
+- **Blocked:** nothing.
