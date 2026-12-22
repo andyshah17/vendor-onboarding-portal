@@ -121,6 +121,18 @@ python -m pytest -v
 - Soft delete **keeps** the vendor's files and document rows. The confirm dialog needs no "files will be deleted" warning.
 - Files are removed only by an edit: a replaced document loses its old file, and clearing the GST number deletes the GST certificate (file + row).
 - A deleted vendor's documents stay on disk but are not served.
+- `DELETE /vendors/{id}` returns 204 with no body; deleting a missing or already-deleted vendor is 404.
+
+**Edit rules** (`PUT /vendors/{id}`, decided 2026-12-22)
+- Every field is sent; each uploaded file replaces that document type or adds it.
+- GST number newly added **or changed** to a different number: a new GST certificate is required in the same request. Same number: the certificate on file counts. Cleared: the certificate's row and file are removed.
+- PAN number changed: a new PAN card copy is required. Unchanged (case or spaces only): optional.
+- Duplicates are checked against other vendors only, deleted ones included; a vendor's own email in another case is fine.
+- Old files are deleted only after the commit. If that deletion fails, the edit still succeeds (a stray file is the known limit).
+- The same document replaced twice in one second gets a field error "Please try again in a moment." and nothing changes.
+- The vendor is read back just before the commit, so a saved edit always answers 200 with what was saved.
+- Create and edit retry once on a MySQL deadlock (1213) or lock wait timeout (1205); a second one in a row is still a 500.
+- Edit locks the vendor row (`FOR UPDATE`) but reads its document rows without a lock. This assumes a fresh transaction per request, which holds because the API opens one connection per request. Keep it that way.
 
 **List page**
 - 10 per page, newest first. Search by name or email; filter by category and status.
@@ -154,6 +166,6 @@ No open questions right now. If a new one comes up, list it here instead of deci
 ## Status (2026-12-22)
 
 Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema, agent team (PR 7), file handling `app/files.py` (PR 8). Local database has the unique GST key (checked 2026-12-22).
-Done in the T3 PR: FastAPI app with `POST /vendors`, `config.py`/`db.py`, the Postman collection (create only).
+Backend complete: create (PR 9), list/detail/document view and download (PR 10), edit and soft delete (T5 PR). All six endpoints are in the Postman collection and `backend/README.md`.
 **MySQL setup:** the app logs in as `vendor_app` (rows only on `vendor_portal`, full rights on `vendor_portal_test`). Settings live in the git-ignored `backend/.env`; agents point `VENDOR_PORTAL_ENV_FILE` at it and never print it. Database tests run only against `vendor_portal_test` and are skipped if MySQL is unreachable.
-Not started: list/detail/document endpoints (T4), update and delete (T5), React frontend (T6), README sections and screenshots (T7). See `docs/board.md`.
+Not started: React frontend (T6, next), README sections, screenshots, the discussion doc and demo prep (T7). See `docs/board.md`.
