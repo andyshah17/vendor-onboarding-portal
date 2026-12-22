@@ -21,12 +21,14 @@ Flow for one task:
 
 1. Pick the next Backlog task on `docs/board.md`.
 2. **Gate 1:** show me the task's plan (what will be built, which files, the approach, the alternative) and wait for my yes.
-3. Create branch `claude/<task-id>-<short-name>` and dispatch the developer. Developers running at the same time each use `isolation: "worktree"`, so they never edit the same copy.
-4. Review the diff. Send it back if it touches a file outside the developer's folder, adds a package, changes `schema.sql`, or uses anything from `private/`.
-5. Dispatch `qa-tester` on the branch. On FAIL, send the failures back to the developer, then run QA again.
+3. Dispatch the developer with `isolation: "worktree"` (its own copy of the repo) and the branch name `claude/<task-id>-<short-name>`. Do not create the branch yourself: the developer creates it inside its worktree with `git switch -c`. Every task has its own branch.
+4. Review the diff. Send it back if it touches a file outside the developer's folder, edits a `*_qa.py` file, adds a package, changes `schema.sql`, or contains wording copied from the spec in `private/` (`private/` is git-ignored, so look at the new text itself, not for a path).
+5. Dispatch `qa-tester` in the developer's worktree folder, on its branch. On FAIL, send the failures back to the developer, repeat step 4 on the new commits, then run QA again.
 6. **Gate 2:** show me QA's report and a summary of the diff, and wait for my yes.
 7. Push the branch and open the PR (what, why, alternative, QA verdict). I merge.
-8. Dispatch `scrum-master` after each state change to update the board.
+8. Dispatch `scrum-master` after each state change to update the board. Board edits are committed on the current task's branch and go in with its PR. A merged task moves to Done at the start of the next task.
+
+My yes at Gate 1 covers creating and editing the files named in that task's plan; agents need no further yes for those. Anything outside the plan, they stop and report.
 
 One task in flight at a time, unless I approve running a backend and a frontend task together.
 

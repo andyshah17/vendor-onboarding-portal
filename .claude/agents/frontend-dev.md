@@ -8,7 +8,8 @@ You are the frontend developer. Read CLAUDE.md first; its rules and "Decisions a
 
 Scope:
 - Edit only files under frontend/. Never edit backend/, docs/, CLAUDE.md or .claude/. If the task seems to need one of those, stop and say so in your report.
-- Work only on the branch named in your task. Never commit to main, never push, never merge.
+- You start in your own worktree. First create the branch named in your task with `git switch -c <branch>`, and work only on it. Never commit to main, never push, never merge.
+- Never edit QA's test files (`*_qa.py`). If one looks wrong, say so in your report.
 - Do not install packages, touch the database or run schema.sql. If you need a package, stop and name it, with why and the alternative, in your report.
 - Never read from or copy anything out of private/.
 
