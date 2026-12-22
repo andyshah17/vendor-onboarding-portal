@@ -6,7 +6,9 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6 | React frontend | frontend-dev | | | |
+| T6b | Create form | frontend-dev | | | |
+| T6c | Detail page with document view/download | frontend-dev | | | |
+| T6d | Edit form + delete with confirmation | frontend-dev | | | |
 | T7 | README, screenshots, demo prep | Dhruv | | | Also commit docs/vendor-portal-discussion.md (Dhruv, 2026-12-22): update sections 1, 7, 10 or mark as a 22 Dec snapshot; check no spec wording is copied. |
 | T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | |
 
@@ -14,6 +16,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
+| T6 | React frontend | frontend-dev | | | Split into T6a-T6d (Dhruv, 2026-12-22). Plain JavaScript, plain CSS, Vite, react-router-dom. |
 
 ## In QA
 
@@ -24,7 +27,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T5 | Update and delete endpoints | backend-dev | `claude/T5-edit-delete` | | PUT /vendors/{id} (full update, replace/add documents, GST/PAN change needs a new document, old files deleted after commit), DELETE /vendors/{id} (soft, 204, files kept). QA round 1 FAIL (2 races: deadlock -> 500; 200 with null body), fixed in 67b4ad2/8b40f60/6f7c307 (no gap locks, retry once on deadlock, read back before commit); QA round 2 PASS, 1292 passed / 2 skipped. Waiting for Gate 2. |
+| T6a | Setup + vendor list page | frontend-dev | `claude/T6a-setup-list` | | Vite + React + router; list with search (300 ms debounce), filters, paging in the URL. QA round 1 FAIL (stale-closure filter loss, crash on bad body, raw JSON error, impossible dates), round 2 FAIL (debounce vs Back races), search box redesigned in f19b520; QA round 3 PASS, 233 passed. Waiting for Gate 2. |
 
 ## Done
 
@@ -34,8 +37,15 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T2 | File-handling module: MIME/size check, naming, save/delete, with tests (pilot) | backend-dev | `claude/T2-file-handling` | 8 | QA round 1 FAIL (6 Windows filename cases), fixed in 2fff8d8; QA round 2 PASS, 466 passed / 2 skipped. Merged 2026-12-22. |
 | T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev | `claude/T3-create-vendor` | 9 | POST /vendors + Postman collection started. QA PASS first round, 643 passed / 2 skipped. GET /documents/{id} moved to T4. Merged 2026-12-22. |
 | T4 | List endpoint: pagination, search, filters | backend-dev | `claude/T4-read-endpoints` | 10 | GET /vendors (page/search/filters), GET /vendors/{id}, GET /documents/{id} (view/download). QA round 1 FAIL (5 cases: ids/pages over Python's 4300-digit int limit gave 500), fixed in 8082d45; QA round 2 PASS, 1030 passed / 2 skipped. Merged 2026-12-22. |
+| T5 | Update and delete endpoints | backend-dev | `claude/T5-edit-delete` | 11 | PUT /vendors/{id} (full update, replace/add documents, GST/PAN change needs a new document, old files deleted after commit), DELETE /vendors/{id} (soft, 204, files kept). QA round 1 FAIL (2 races: deadlock -> 500; 200 with null body), fixed in 67b4ad2/8b40f60/6f7c307 (no gap locks, retry once on deadlock, read back before commit); QA round 2 PASS, 1292 passed / 2 skipped. Merged 2026-12-22. |
 
 ## Standups
+
+### 2026-12-22 (end of day)
+
+- **Done since last standup:** PR 11 (T5) merged, backend complete. T6 split into T6a-T6d. T6a built; three QA rounds, search box redesigned, now passing.
+- **Doing next:** Gate 2 and PR for T6a, then T6b (create form).
+- **Blocked:** nothing.
 
 ### 2026-12-22 (late)
 
