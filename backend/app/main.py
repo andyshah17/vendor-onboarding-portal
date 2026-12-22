@@ -18,11 +18,12 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app.config import Settings, load_settings
 from app.db import get_connection
@@ -218,17 +219,42 @@ def get_document_route(
     X-Content-Type-Options: nosniff tells the browser to trust our
     Content-Type and not guess from the bytes, so a file that is not
     really a PDF/image can never be run as a page or a script.
+
+    The bytes are read HERE, not streamed later (FileResponse opens the
+    file only after the route has returned). An edit may delete the file
+    in between (a replaced document); reading now turns that race into
+    the normal 404 instead of a broken 500. Files are at most 2 MB, so
+    holding one in memory is fine.
     """
     did = parse_id(document_id)
     found = find_document_file(conn, upload_dir, did) if did is not None else None
     if found is None:
         return JSONResponse(status_code=404, content=DOCUMENT_NOT_FOUND)
     path, media_type, filename = found
+    try:
+        content = path.read_bytes()
+    except OSError:
+        return JSONResponse(status_code=404, content=DOCUMENT_NOT_FOUND)
     disposition = "attachment" if (download or "").lower() in _DOWNLOAD_FLAGS else "inline"
-    return FileResponse(
-        path,
+    return Response(
+        content=content,
         media_type=media_type,
-        filename=filename,
-        content_disposition_type=disposition,
-        headers={"X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": _content_disposition(disposition, filename),
+            "X-Content-Type-Options": "nosniff",
+        },
     )
+
+
+def _content_disposition(disposition: str, filename: str) -> str:
+    """'inline; filename="12_PAN_CARD_20261222103015.pdf"'.
+
+    Same rule FileResponse used: our own names (files.make_filename) are
+    plain ASCII and go in quotes as they are. Anything else (a row not
+    written by us) is percent-encoded in the filename* form, so a quote
+    or a non-ASCII letter can never break the header.
+    """
+    quoted = quote(filename)
+    if quoted != filename:
+        return f"{disposition}; filename*=utf-8''{quoted}"
+    return f'{disposition}; filename="{filename}"'
