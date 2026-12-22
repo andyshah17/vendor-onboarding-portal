@@ -63,14 +63,23 @@ export async function listVendors(params = {}) {
   return body
 }
 
-// The list page reads items.length and does arithmetic with page and
-// total_pages, so those must have the right type. items must be there.
+// The list page reads items.length, reads fields of every item, and does
+// arithmetic with page and total_pages, so those must have the right type.
+// items must be there, and every item must be an object (a null row would
+// crash the table on vendor.id).
 // A number field that is missing is allowed (the page then leaves out
-// the count or the pagination); one that is there with the wrong type,
-// like "3" as text, is not.
+// the count or the pagination); one that is there must be a whole number
+// of 0 or more: "3" as text, 1.5 or -1 is refused, since a page or a
+// count can never be one of those.
 function isListBody(body) {
   if (body === null || typeof body !== 'object' || !Array.isArray(body.items)) return false
-  return ['page', 'total', 'total_pages'].every((key) => body[key] === undefined || Number.isFinite(body[key]))
+  if (!body.items.every((item) => item !== null && typeof item === 'object' && !Array.isArray(item))) return false
+  return ['page', 'total', 'total_pages'].every((key) => body[key] === undefined || isCount(body[key]))
+}
+
+// A whole number, 0 or more (Number.isInteger is false for text and NaN).
+function isCount(value) {
+  return Number.isInteger(value) && value >= 0
 }
 
 // Shared by every GET: fetch, then turn failures into ApiError.

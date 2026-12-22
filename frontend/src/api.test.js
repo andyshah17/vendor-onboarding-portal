@@ -109,6 +109,28 @@ describe('listVendors', () => {
     }
   })
 
+  it('rejects a 200 list body with an item that is not an object', async () => {
+    for (const bad of [null, 'text', 3, [vendor()]]) {
+      const body = { ...listPage([vendor()]), items: [vendor(), bad] }
+      mockFetch(() => Promise.resolve(jsonResponse(body)))
+      const error = await listVendors().catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects a page, total or total_pages that is a fraction or negative', async () => {
+    for (const field of ['page', 'total', 'total_pages']) {
+      for (const value of [1.5, -1]) {
+        const body = { ...listPage([vendor()]), [field]: value }
+        mockFetch(() => Promise.resolve(jsonResponse(body)))
+        const error = await listVendors().catch((e) => e)
+        expect(error).toBeInstanceOf(ApiError)
+        expect(error.message).toBe(BAD_ANSWER_ERROR)
+      }
+    }
+  })
+
   it('accepts a list body whose number fields are missing (only a wrong type is rejected)', async () => {
     mockFetch(() => Promise.resolve(jsonResponse({ items: [] })))
     await expect(listVendors()).resolves.toEqual({ items: [] })
