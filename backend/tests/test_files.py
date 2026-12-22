@@ -172,6 +172,38 @@ def test_save_rejects_bad_names(tmp_path, name):
         save_file(tmp_path, name, PDF)
 
 
+# Names that are fine on Linux but misbehave on Windows. They are rejected
+# on every OS so the rule is the same wherever the server runs.
+@pytest.mark.parametrize(
+    "name",
+    [
+        "C:x.pdf",          # drive-relative path
+        "ab:c.pdf",         # NTFS alternate data stream
+        "a\x00b.pdf",       # NUL byte
+        "a\nb.pdf",         # control character
+        "a\x1fb.pdf",       # last control character (ord 31)
+        "x.pdf.",           # Windows drops trailing dots...
+        "x.pdf ",           # ...and trailing spaces
+        "x.pdf. .",
+        "NUL", "nul", "CON.pdf", "prn.pdf", "Aux.pdf", "nul.pdf",
+        "COM1.pdf", "com9", "LPT1.pdf", "lpt9.tar.pdf",
+    ],
+)
+def test_save_rejects_windows_unsafe_names(tmp_path, name):
+    with pytest.raises(ValueError):
+        save_file(tmp_path, name, PDF)
+    assert list(tmp_path.iterdir()) == []
+
+
+# Look-alikes of the reserved names are ordinary names and must still work.
+@pytest.mark.parametrize(
+    "name", ["CONSOLE.pdf", "COM10.pdf", "COM0.pdf", "xNUL.pdf", "LPT.pdf", "a.CON"]
+)
+def test_save_allows_names_that_only_look_reserved(tmp_path, name):
+    rel = save_file(tmp_path, name, PDF)
+    assert (tmp_path / rel).read_bytes() == PDF
+
+
 # ---------------------------------------------------------------------------
 # delete_file
 # ---------------------------------------------------------------------------

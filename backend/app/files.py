@@ -152,6 +152,49 @@ def resolve_upload_path(upload_dir: Path, relative_path: str) -> Path:
 # Saving and deleting
 # ---------------------------------------------------------------------------
 
+# Windows reserves these names for devices (console, printer, serial and
+# parallel ports, the "null" bin). Opening "NUL" or "nul.pdf" does not
+# create a file: the bytes go to the device and are lost.
+_WINDOWS_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+
+
+def _is_plain_filename(filename: object) -> bool:
+    """True if `filename` is one ordinary file name, safe on Windows and Linux.
+
+    We reject names that are harmless on Linux but do something surprising
+    on Windows, on every OS, so the rule does not depend on where the
+    server runs. Non-ASCII letters (e.g. Hindi) are allowed on purpose.
+    """
+    if not isinstance(filename, str) or filename in ("", ".", ".."):
+        return False
+    # Slashes would put the file in another folder.
+    if "/" in filename or "\\" in filename:
+        return False
+    # A colon is never part of a normal Windows name. "C:x.pdf" means
+    # "x.pdf in the current folder of drive C" (pathlib then quietly drops
+    # the "C:" and the returned name no longer matches the file), and
+    # "ab:c.pdf" writes into a hidden "alternate data stream" of file "ab".
+    if ":" in filename:
+        return False
+    # Control characters (tab, newline, the NUL byte, ...) are not allowed
+    # in Windows names and only cause trouble in logs and headers elsewhere.
+    if any(ord(ch) < 32 for ch in filename):
+        return False
+    # Windows silently strips trailing dots and spaces: "x.pdf. " is saved
+    # as "x.pdf", so the name we store in the DB would point at nothing.
+    if filename.endswith((".", " ")):
+        return False
+    # Reserved device names count with any extension ("CON.pdf" is still
+    # the console), so compare the part before the first dot.
+    if filename.split(".", 1)[0].upper() in _WINDOWS_RESERVED:
+        return False
+    return True
+
+
 def save_file(upload_dir: Path, filename: str, data: bytes) -> str:
     """Write `data` to upload_dir/filename and return the path to store in the DB.
 
@@ -165,17 +208,13 @@ def save_file(upload_dir: Path, filename: str, data: bytes) -> str:
     and overwriting would destroy the file the DB still points to before
     the new row is committed. The caller can retry a second later.
     """
-    if (
-        not isinstance(filename, str)
-        or filename in ("", ".", "..")
-        or "/" in filename
-        or "\\" in filename
-    ):
+    if not _is_plain_filename(filename):
         raise ValueError(f"filename must be a plain file name, got {filename!r}.")
 
     target = resolve_upload_path(upload_dir, filename)
-    # Extra guard for Windows names like "C:x.pdf" (drive-relative) that
-    # have no slash but still do not land directly in upload_dir.
+    # Belt and braces: _is_plain_filename should already guarantee this,
+    # but if a name we did not think of still resolves somewhere other
+    # than directly inside upload_dir, refuse it.
     if target.parent != Path(upload_dir).resolve():
         raise ValueError(f"filename must be a plain file name, got {filename!r}.")
 
