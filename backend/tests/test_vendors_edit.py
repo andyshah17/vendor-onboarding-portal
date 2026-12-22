@@ -588,6 +588,37 @@ def test_other_operational_errors_are_not_retried(db, make_conn, upload_dir, mon
 
 
 # ---------------------------------------------------------------------------
+# Vendor deleted right after the edit's commit
+# ---------------------------------------------------------------------------
+
+def test_edit_vendor_deleted_after_commit_returns_saved_vendor(
+        db, make_conn, upload_dir, monkeypatch):
+    """Another request soft-deletes the vendor right after the edit commits
+    (here: while the old PAN card is being removed). The edit WAS saved,
+    so it returns the vendor as saved, never None."""
+    v = make_vendor(make_conn, upload_dir)
+    real_delete = vendors.delete_file
+
+    def delete_file_then_vendor_gone(directory, name):
+        with db.cursor() as cur:
+            cur.execute("UPDATE vendors SET is_deleted = TRUE, deleted_at = NOW()"
+                        " WHERE id = %s", (v["id"],))
+        return real_delete(directory, name)
+
+    monkeypatch.setattr(vendors, "delete_file", delete_file_then_vendor_gone)
+    vendor, errors = edit(make_conn, upload_dir, v["id"], {"pan_card": PNG},
+                          name="Changed Name")
+    assert errors == {}
+    assert vendor["id"] == v["id"]
+    assert vendor["name"] == "Changed Name"
+    new_doc = vendor["documents"][0]
+    assert new_doc["doc_type"] == "PAN_CARD"
+    assert new_doc["id"] == v["documents"][0]["id"]
+    assert vendor_row(db, v["id"])["name"] == "Changed Name"
+    assert vendor_row(db, v["id"])["is_deleted"] == 1
+
+
+# ---------------------------------------------------------------------------
 # Missing or deleted vendor
 # ---------------------------------------------------------------------------
 

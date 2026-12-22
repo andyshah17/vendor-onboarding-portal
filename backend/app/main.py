@@ -235,6 +235,9 @@ def update_vendor_route(
         return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
     if errors:
         return JSONResponse(status_code=422, content={"errors": errors})
+    if vendor is None:
+        # Never "200 with body null": no vendor to show means not found.
+        return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
     return vendor
 
 

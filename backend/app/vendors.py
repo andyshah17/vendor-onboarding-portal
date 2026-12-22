@@ -20,7 +20,8 @@ The order inside create_vendor (see CLAUDE.md, "Backend design"):
     3. Look for duplicates (friendly errors).
     -> any error so far: return them all, NOTHING has been written.
     4. One transaction: insert the vendor (to get its id, which the file
-       names need), save each file, insert its documents row, commit.
+       names need), save each file, insert its documents row, read the
+       vendor back, commit.
     5. Anything fails in 4: roll back, delete the files written in 4.
 
 All SQL is parameterised (%s placeholders filled in by the driver), so
@@ -487,20 +488,18 @@ def create_vendor(
         removing the files this call wrote. A deadlock or lock wait
         timeout is first retried once (see _retry_on_lock_error).
     """
-    vendor_id, errors = _retry_on_lock_error(
+    return _retry_on_lock_error(
         conn, lambda: _create_attempt(conn, data, files, upload_dir, now)
     )
-    if errors:
-        return None, errors
-    return get_vendor(conn, vendor_id), {}
 
 
-def _create_attempt(conn, data, files, upload_dir, now) -> tuple[int | None, dict[str, str]]:
+def _create_attempt(
+    conn, data, files, upload_dir, now
+) -> tuple[dict[str, Any] | None, dict[str, str]]:
     """One try of create_vendor, up to and including the commit.
 
-    Returns (new vendor id, {}) or (None, errors). Everything is checked
-    again on each try: on a retry, someone may have taken the email
-    in between.
+    Returns what create_vendor returns. Everything is checked again on
+    each try: on a retry, someone may have taken the email in between.
     """
     clean, errors = validate_vendor(data)
     checked = check_files(clean, errors, files)
@@ -528,6 +527,8 @@ def _create_attempt(conn, data, files, upload_dir, now) -> tuple[int | None, dic
                     "INSERT INTO documents (vendor_id, doc_type, file_path) VALUES (%s, %s, %s)",
                     (vendor_id, doc_type, name),
                 )
+        # Read it back BEFORE the commit (see _read_back).
+        vendor = _read_back(conn, vendor_id)
         conn.commit()
     except Exception as exc:
         _undo(conn, upload_dir, saved)
@@ -536,7 +537,24 @@ def _create_attempt(conn, data, files, upload_dir, now) -> tuple[int | None, dic
             return None, {field: UNIQUE_FIELDS[field]}
         raise
 
-    return vendor_id, {}
+    return vendor, {}
+
+
+def _read_back(conn, vendor_id: int) -> dict[str, Any]:
+    """The vendor as this transaction saved it, read just BEFORE the commit.
+
+    Why before: right after our commit another request may soft-delete
+    the vendor (a delete waiting on our row lock goes the moment we
+    commit). Reading afterwards would then find nothing, and the admin
+    would get an empty answer for an edit that WAS saved. Before the
+    commit the row is still ours (inserted or locked by us) and our own
+    changes are visible, so this is exactly what the commit saves.
+    """
+    vendor = get_vendor(conn, vendor_id)
+    if vendor is None:
+        # Cannot happen while we hold the row; never hand back "nothing".
+        raise VendorNotFound(vendor_id)
+    return vendor
 
 
 # MySQL error numbers for "this transaction lost a race for a lock".
@@ -700,14 +718,15 @@ def update_vendor(
            roll back (releases the lock), nothing written.
         3. Same transaction: UPDATE the vendor, save each new file, point
            its documents row at it (or insert one), delete the GST
-           certificate row if the GST number was cleared. Commit.
+           certificate row if the GST number was cleared, read the
+           vendor back (_read_back). Commit.
         4. Only AFTER the commit: delete the replaced files and the
            cleared certificate's file. Before the commit they are still
            what the DB points at; a failed transaction must leave them.
     Steps 1-3 are retried once on a deadlock or lock wait timeout (see
     _retry_on_lock_error); step 4 runs once, after the commit.
     """
-    to_delete, errors = _retry_on_lock_error(
+    vendor, to_delete, errors = _retry_on_lock_error(
         conn, lambda: _update_attempt(conn, vendor_id, data, files, upload_dir, now)
     )
     if errors:
@@ -722,16 +741,19 @@ def update_vendor(
             # unused file (known limit: nothing cleans strays up yet).
             pass
 
-    return get_vendor(conn, vendor_id), {}
+    # Read back before the commit (_read_back), so a delete that comes
+    # right after our commit cannot turn a saved edit into "nothing".
+    return vendor, {}
 
 
 def _update_attempt(
     conn, vendor_id, data, files, upload_dir, now
-) -> tuple[list[str], dict[str, str]]:
+) -> tuple[dict[str, Any] | None, list[str], dict[str, str]]:
     """One try of update_vendor, steps 1-3 (up to and including the commit).
 
-    Returns (old files to delete now that the commit is done, {}) or
-    ([], errors). Everything is read and checked again on each try.
+    Returns (saved vendor, old files to delete now that the commit is
+    done, {}) or (None, [], errors). Everything is read and checked
+    again on each try.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -767,7 +789,7 @@ def _update_attempt(
     errors.update(find_duplicates(conn, clean, exclude_id=vendor_id))
     if errors:
         conn.rollback()
-        return [], errors
+        return None, [], errors
 
     now = now or datetime.now()
     saved: list[str] = []      # new files written by this call
@@ -789,7 +811,7 @@ def _update_attempt(
                     )
                 except FileExistsError:
                     _undo(conn, upload_dir, saved)
-                    return [], {field: TRY_AGAIN}
+                    return None, [], {field: TRY_AGAIN}
                 saved.append(name)
                 if doc_type in on_file:
                     cur.execute(
@@ -812,15 +834,16 @@ def _update_attempt(
                     (vendor_id,),
                 )
                 to_delete.append(on_file["GST_CERTIFICATE"])
+        vendor = _read_back(conn, vendor_id)
         conn.commit()
     except Exception as exc:
         _undo(conn, upload_dir, saved)
         field = _duplicate_field(exc)
         if field is not None:
-            return [], {field: UNIQUE_FIELDS[field]}
+            return None, [], {field: UNIQUE_FIELDS[field]}
         raise
 
-    return to_delete, {}
+    return vendor, to_delete, {}
 
 
 # ---------------------------------------------------------------------------

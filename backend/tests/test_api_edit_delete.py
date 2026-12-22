@@ -164,6 +164,37 @@ def test_put_deleted_vendor_404_even_with_bad_data(client, db, upload_dir):  # n
     assert snapshot(db, upload_dir) == before
 
 
+def test_put_vendor_deleted_after_commit_returns_saved_vendor(
+        client, db, upload_dir, monkeypatch):  # noqa: F811
+    """Soft-deleted by someone else right after the edit's commit: the edit
+    was saved, so 200 with the vendor as saved (never 200 with null)."""
+    v = created(client)
+    real_delete = vendors.delete_file
+
+    def delete_file_then_vendor_gone(directory, name):
+        soft_delete(db, v["id"])
+        return real_delete(directory, name)
+
+    monkeypatch.setattr(vendors, "delete_file", delete_file_then_vendor_gone)
+    resp = put(client, v["id"], valid_data(name="Raced"), pan_card=("new.png", PNG, "image/png"))
+    assert resp.status_code == 200
+    assert resp.json()["id"] == v["id"]
+    assert resp.json()["name"] == "Raced"
+    # From now on it is gone, like after any delete.
+    assert client.get(f"/vendors/{v['id']}").status_code == 404
+
+
+def test_put_never_returns_200_with_no_vendor(client, db, monkeypatch):  # noqa: F811
+    """Defensive: even if update_vendor ever returned (None, {}), the
+    route must not send 200 with body null."""
+    import app.main as main
+    v = created(client)
+    monkeypatch.setattr(main, "update_vendor", lambda *a, **k: (None, {}))
+    resp = put(client, v["id"])
+    assert resp.status_code == 404
+    assert resp.json() == NOT_FOUND_VENDOR
+
+
 # ---------------------------------------------------------------------------
 # DELETE /vendors/{vendor_id}
 # ---------------------------------------------------------------------------
