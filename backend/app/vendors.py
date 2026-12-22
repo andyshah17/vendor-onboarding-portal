@@ -638,8 +638,8 @@ def update_vendor(
         files this call wrote (the old files are never touched then).
 
     Order (see CLAUDE.md, "Backend design"):
-        1. Lock the vendor row (SELECT ... FOR UPDATE) and read its
-           documents. Locking FIRST means a second edit of the same
+        1. Lock the vendor row (SELECT ... FOR UPDATE), then read its
+           documents (plain read). Locking FIRST means a second edit of the same
            vendor waits for this one, so the rules below never look at
            stale data, and two edits cannot both decide to delete the
            same old file.
@@ -662,10 +662,21 @@ def update_vendor(
         if current is None:
             conn.rollback()
             raise VendorNotFound(vendor_id)
-        # FOR UPDATE here too: a locking read always sees the latest
-        # committed rows, never an older snapshot.
+        # A plain SELECT on purpose, NOT "FOR UPDATE":
+        # * No lock is needed. A vendor's documents rows only change while
+        #   that vendor's row is locked (here, just above), and
+        #   create_vendor only inserts documents for its own brand-new
+        #   vendor. So the vendor lock already keeps them still.
+        # * It still sees the latest committed rows. MySQL takes this
+        #   transaction's snapshot at its first plain read, which is this
+        #   one, AFTER we got the vendor lock, i.e. after any earlier edit
+        #   of this vendor committed.
+        # * FOR UPDATE here also locked the GAPS next to these rows in the
+        #   index. Another vendor's edit inserting a documents row could
+        #   land in such a gap and wait on us while we waited on it (for an
+        #   email it had just taken): a deadlock, seen by QA.
         cur.execute(
-            "SELECT doc_type, file_path FROM documents WHERE vendor_id = %s FOR UPDATE",
+            "SELECT doc_type, file_path FROM documents WHERE vendor_id = %s",
             (vendor_id,),
         )
         on_file = {row["doc_type"]: row["file_path"] for row in cur.fetchall()}
