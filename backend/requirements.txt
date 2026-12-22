@@ -1,0 +1,7 @@
+# Runtime packages for the API. Minimums are the versions it was built and
+# tested with. Install with:  pip install -r requirements.txt
+fastapi>=0.141.1
+uvicorn>=0.53.0
+python-multipart>=0.0.37   # FastAPI needs it to read multipart forms (file uploads)
+PyMySQL>=2.2.8             # pure-Python MySQL driver, no C compiler needed on Windows
+python-dotenv>=1.2.4       # reads DB settings from backend/.env
