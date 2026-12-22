@@ -12,8 +12,11 @@ from app.files import (
     DOC_TYPES,
     MAX_FILE_SIZE,
     check_file,
+    delete_file,
     detect_file_type,
     make_filename,
+    resolve_upload_path,
+    save_file,
 )
 
 PDF = b"%PDF-1.7\n rest of the file"
@@ -134,3 +137,91 @@ def test_make_filename_rejects_bad_doc_type(doc_type):
 def test_make_filename_rejects_bad_ext(ext):
     with pytest.raises(ValueError):
         make_filename(1, "PAN_CARD", ext, NOW)
+
+
+# ---------------------------------------------------------------------------
+# save_file
+# ---------------------------------------------------------------------------
+
+def test_save_returns_relative_name_and_writes_bytes(tmp_path):
+    rel = save_file(tmp_path, "1_PAN_CARD_20261221093015.pdf", PDF)
+    assert rel == "1_PAN_CARD_20261221093015.pdf"
+    assert (tmp_path / rel).read_bytes() == PDF
+
+
+def test_save_refuses_to_overwrite(tmp_path):
+    name = "1_PAN_CARD_20261221093015.pdf"
+    save_file(tmp_path, name, PDF)
+    with pytest.raises(FileExistsError):
+        save_file(tmp_path, name, PNG)
+    # The original must be untouched.
+    assert (tmp_path / name).read_bytes() == PDF
+
+
+def test_save_creates_missing_folder(tmp_path):
+    upload_dir = tmp_path / "uploads" / "nested"
+    rel = save_file(upload_dir, "1_PAN_CARD_20261221093015.pdf", PDF)
+    assert (upload_dir / rel).read_bytes() == PDF
+
+
+@pytest.mark.parametrize(
+    "name", ["", ".", "..", "../x.pdf", "a/b.pdf", "a\\b.pdf", "/abs.pdf"]
+)
+def test_save_rejects_bad_names(tmp_path, name):
+    with pytest.raises(ValueError):
+        save_file(tmp_path, name, PDF)
+
+
+# ---------------------------------------------------------------------------
+# delete_file
+# ---------------------------------------------------------------------------
+
+def test_delete_true_then_false(tmp_path):
+    rel = save_file(tmp_path, "1_PAN_CARD_20261221093015.pdf", PDF)
+    assert delete_file(tmp_path, rel) is True
+    assert not (tmp_path / rel).exists()
+    # Second cleanup run: already gone, no error.
+    assert delete_file(tmp_path, rel) is False
+
+
+def test_delete_refuses_parent_path(tmp_path):
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("keep me")
+    with pytest.raises(ValueError):
+        delete_file(upload_dir, "../secret.txt")
+    assert outside.exists()
+
+
+def test_delete_refuses_absolute_path(tmp_path):
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("keep me")
+    with pytest.raises(ValueError):
+        delete_file(upload_dir, str(outside))
+    assert outside.exists()
+
+
+def test_delete_refuses_the_folder_itself_and_subfolders(tmp_path):
+    (tmp_path / "sub").mkdir()
+    for rel in ("", ".", "sub"):
+        with pytest.raises(ValueError):
+            delete_file(tmp_path, rel)
+    assert (tmp_path / "sub").is_dir()
+
+
+# ---------------------------------------------------------------------------
+# resolve_upload_path (shared with the future download endpoint)
+# ---------------------------------------------------------------------------
+
+def test_resolve_inside_folder(tmp_path):
+    path = resolve_upload_path(tmp_path, "1_PAN_CARD_20261221093015.pdf")
+    assert path == (tmp_path / "1_PAN_CARD_20261221093015.pdf").resolve()
+
+
+@pytest.mark.parametrize("rel", ["../x.pdf", "a/../../x.pdf"])
+def test_resolve_rejects_escape(tmp_path, rel):
+    with pytest.raises(ValueError):
+        resolve_upload_path(tmp_path, rel)

@@ -123,3 +123,96 @@ def make_filename(vendor_id: int, doc_type: str, ext: str, now: datetime) -> str
     if ext not in ALLOWED_EXTS:
         raise ValueError(f"ext must be one of {ALLOWED_EXTS}, got {ext!r}.")
     return f"{vendor_id}_{doc_type}_{now:%Y%m%d%H%M%S}.{ext}"
+
+
+# ---------------------------------------------------------------------------
+# Paths inside the uploads folder
+# ---------------------------------------------------------------------------
+
+def resolve_upload_path(upload_dir: Path, relative_path: str) -> Path:
+    """Turn a stored relative path into a full path, refusing to leave upload_dir.
+
+    The one place that decides "is this inside the uploads folder?".
+    Used by save_file, delete_file and (later) the document download
+    endpoint, so the rule cannot drift between them.
+
+    How: resolve both paths (this collapses "..", and follows symlinks)
+    and require upload_dir to be a parent of the result. That rejects
+    "../x", "a/../../x", absolute paths like "C:/x" or "/etc/x" (joining
+    an absolute path replaces upload_dir entirely), and upload_dir itself.
+    """
+    base = Path(upload_dir).resolve()
+    target = (base / relative_path).resolve()
+    if base not in target.parents:
+        raise ValueError(f"Path {relative_path!r} is outside the uploads folder.")
+    return target
+
+
+# ---------------------------------------------------------------------------
+# Saving and deleting
+# ---------------------------------------------------------------------------
+
+def save_file(upload_dir: Path, filename: str, data: bytes) -> str:
+    """Write `data` to upload_dir/filename and return the path to store in the DB.
+
+    The returned path is relative to upload_dir (here just the filename),
+    so the uploads folder can move without updating every DB row.
+
+    Never overwrites: the file is opened with "xb" (exclusive create),
+    so if the name already exists FileExistsError is raised and the
+    existing file is untouched. This matters when a document is replaced
+    twice within the same second: both get the same timestamped name,
+    and overwriting would destroy the file the DB still points to before
+    the new row is committed. The caller can retry a second later.
+    """
+    if (
+        not isinstance(filename, str)
+        or filename in ("", ".", "..")
+        or "/" in filename
+        or "\\" in filename
+    ):
+        raise ValueError(f"filename must be a plain file name, got {filename!r}.")
+
+    target = resolve_upload_path(upload_dir, filename)
+    # Extra guard for Windows names like "C:x.pdf" (drive-relative) that
+    # have no slash but still do not land directly in upload_dir.
+    if target.parent != Path(upload_dir).resolve():
+        raise ValueError(f"filename must be a plain file name, got {filename!r}.")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # open() is outside the try on purpose: if it raises FileExistsError
+    # the file belongs to someone else and must NOT be cleaned up below.
+    f = open(target, "xb")
+    try:
+        with f:
+            f.write(data)
+    except BaseException:
+        # Writing failed half way (e.g. disk full): do not leave a
+        # truncated file behind. We just created it, so it is ours to remove.
+        target.unlink(missing_ok=True)
+        raise
+    return filename
+
+
+def delete_file(upload_dir: Path, relative_path: str) -> bool:
+    """Delete one stored file.
+
+    Returns True if it was deleted, False if it was already gone. Missing
+    is not an error because cleanup can run twice (e.g. a retry after a
+    crash) and the goal, "the file is not there", is already met.
+
+    Raises ValueError if the path leaves upload_dir or points at something
+    that is not a file (a folder), so a bad DB value can never delete
+    anything else.
+    """
+    target = resolve_upload_path(upload_dir, relative_path)
+    if not target.exists():
+        return False
+    if not target.is_file():
+        raise ValueError(f"Path {relative_path!r} is not a file.")
+    try:
+        target.unlink()
+    except FileNotFoundError:
+        # Removed by someone else between the check and the unlink.
+        return False
+    return True
