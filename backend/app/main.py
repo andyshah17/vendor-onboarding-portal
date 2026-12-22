@@ -18,21 +18,25 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app.config import Settings, load_settings
 from app.db import get_connection
 from app.files import MAX_FILE_SIZE
 from app.vendors import (
+    VendorNotFound,
     create_vendor,
     find_document_file,
     get_vendor,
     list_vendors,
     parse_id,
+    soft_delete_vendor,
+    update_vendor,
     validate_list_params,
 )
 
@@ -125,10 +129,7 @@ def read_upload(upload: UploadFile | None) -> bytes | None:
 # Routes
 # ---------------------------------------------------------------------------
 
-# Plain `def`, not `async def`: PyMySQL and file writes block, and FastAPI
-# runs plain `def` routes in a worker thread so they do not stall others.
-@app.post("/vendors", status_code=201)
-def create_vendor_route(
+def vendor_form(
     # Every text field is an optional string on purpose: FastAPI then
     # accepts anything and OUR validation (validation.py) decides, with
     # our messages. Missing = None, which validation treats as blank.
@@ -145,9 +146,10 @@ def create_vendor_route(
     pan_card: UploadFile | None = File(None),
     gst_certificate: UploadFile | None = File(None),
     cancelled_cheque: UploadFile | None = File(None),
-    conn=Depends(get_db),
-    upload_dir: Path = Depends(get_upload_dir),
-):
+) -> tuple[dict[str, str | None], dict[str, bytes | None]]:
+    """The vendor form (create and edit send the same one) as plain Python:
+    (text fields, file bytes). Written once so the two routes cannot drift.
+    """
     data = {
         "name": name, "email": email, "phone": phone,
         "pan_number": pan_number, "gst_number": gst_number,
@@ -159,6 +161,18 @@ def create_vendor_route(
         "gst_certificate": read_upload(gst_certificate),
         "cancelled_cheque": read_upload(cancelled_cheque),
     }
+    return data, files
+
+
+# Plain `def`, not `async def`: PyMySQL and file writes block, and FastAPI
+# runs plain `def` routes in a worker thread so they do not stall others.
+@app.post("/vendors", status_code=201)
+def create_vendor_route(
+    form=Depends(vendor_form),
+    conn=Depends(get_db),
+    upload_dir: Path = Depends(get_upload_dir),
+):
+    data, files = form
     vendor, errors = create_vendor(conn, data, files, upload_dir)
     if errors:
         return JSONResponse(status_code=422, content={"errors": errors})
@@ -199,6 +213,47 @@ def get_vendor_route(vendor_id: str, conn=Depends(get_db)):
     return vendor
 
 
+@app.put("/vendors/{vendor_id}")
+def update_vendor_route(
+    vendor_id: str,
+    form=Depends(vendor_form),
+    conn=Depends(get_db),
+    upload_dir: Path = Depends(get_upload_dir),
+):
+    """Full update (every field is sent, like the create form).
+
+    Files are optional: a document not sent stays as it is. A new PAN or
+    GST number needs its new document in the same request.
+    """
+    vid = parse_id(vendor_id)
+    if vid is None:
+        return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
+    data, files = form
+    try:
+        vendor, errors = update_vendor(conn, vid, data, files, upload_dir)
+    except VendorNotFound:
+        return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
+    if errors:
+        return JSONResponse(status_code=422, content={"errors": errors})
+    if vendor is None:
+        # Never "200 with body null": no vendor to show means not found.
+        return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
+    return vendor
+
+
+@app.delete("/vendors/{vendor_id}", status_code=204)
+def delete_vendor_route(vendor_id: str, conn=Depends(get_db)):
+    """Soft delete: 204 with no body. Files and documents rows are kept.
+
+    Deleting a vendor that is already deleted is 404, not 204: from the
+    API's side it no longer exists, like after any other delete.
+    """
+    vid = parse_id(vendor_id)
+    if vid is None or not soft_delete_vendor(conn, vid):
+        return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
+    return Response(status_code=204)
+
+
 # Values of ?download= that mean "save it" rather than "show it".
 _DOWNLOAD_FLAGS = {"1", "true"}
 
@@ -218,17 +273,42 @@ def get_document_route(
     X-Content-Type-Options: nosniff tells the browser to trust our
     Content-Type and not guess from the bytes, so a file that is not
     really a PDF/image can never be run as a page or a script.
+
+    The bytes are read HERE, not streamed later (FileResponse opens the
+    file only after the route has returned). An edit may delete the file
+    in between (a replaced document); reading now turns that race into
+    the normal 404 instead of a broken 500. Files are at most 2 MB, so
+    holding one in memory is fine.
     """
     did = parse_id(document_id)
     found = find_document_file(conn, upload_dir, did) if did is not None else None
     if found is None:
         return JSONResponse(status_code=404, content=DOCUMENT_NOT_FOUND)
     path, media_type, filename = found
+    try:
+        content = path.read_bytes()
+    except OSError:
+        return JSONResponse(status_code=404, content=DOCUMENT_NOT_FOUND)
     disposition = "attachment" if (download or "").lower() in _DOWNLOAD_FLAGS else "inline"
-    return FileResponse(
-        path,
+    return Response(
+        content=content,
         media_type=media_type,
-        filename=filename,
-        content_disposition_type=disposition,
-        headers={"X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": _content_disposition(disposition, filename),
+            "X-Content-Type-Options": "nosniff",
+        },
     )
+
+
+def _content_disposition(disposition: str, filename: str) -> str:
+    """'inline; filename="12_PAN_CARD_20261222103015.pdf"'.
+
+    Same rule FileResponse used: our own names (files.make_filename) are
+    plain ASCII and go in quotes as they are. Anything else (a row not
+    written by us) is percent-encoded in the filename* form, so a quote
+    or a non-ASCII letter can never break the header.
+    """
+    quoted = quote(filename)
+    if quoted != filename:
+        return f"{disposition}; filename*=utf-8''{quoted}"
+    return f'{disposition}; filename="{filename}"'

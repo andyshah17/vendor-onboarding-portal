@@ -1,5 +1,5 @@
 """
-Vendor operations that need the database: create, read, list (more to come).
+Vendor operations that need the database: create, read, list, edit, delete.
 
 Plain Python on purpose, like validation.py and files.py: no FastAPI.
 The API route only turns HTTP into a dict + bytes, calls these
@@ -20,7 +20,8 @@ The order inside create_vendor (see CLAUDE.md, "Backend design"):
     3. Look for duplicates (friendly errors).
     -> any error so far: return them all, NOTHING has been written.
     4. One transaction: insert the vendor (to get its id, which the file
-       names need), save each file, insert its documents row, commit.
+       names need), save each file, insert its documents row, read the
+       vendor back, commit.
     5. Anything fails in 4: roll back, delete the files written in 4.
 
 All SQL is parameterised (%s placeholders filled in by the driver), so
@@ -38,7 +39,7 @@ from typing import Any
 import pymysql
 
 from app.files import check_file, delete_file, make_filename, resolve_upload_path, save_file
-from app.validation import CATEGORIES, STATUSES, _pick_choice, validate_vendor
+from app.validation import CATEGORIES, STATUSES, pick_choice, validate_vendor
 
 # Form field name -> documents.doc_type. The order here is the order the
 # files are saved and the documents are listed in the result.
@@ -96,6 +97,28 @@ GST_CERT_WITHOUT_NUMBER = (
 # Checks before writing anything
 # ---------------------------------------------------------------------------
 
+def _check_uploads(
+    files: dict[str, bytes | None],
+    errors: dict[str, str],
+) -> dict[str, tuple[str, bytes]]:
+    """Check each uploaded file on its own (empty, size, type).
+
+    Shared by create and edit, so both give the same messages. Adds
+    problems to `errors` and returns {field: (ext, bytes)} for the good ones.
+    """
+    checked: dict[str, tuple[str, bytes]] = {}
+    for field in FILE_FIELDS:
+        content = files.get(field)
+        if content is None:
+            continue
+        ext, error = check_file(content)
+        if error:
+            errors[field] = error
+        else:
+            checked[field] = (ext, content)
+    return checked
+
+
 def check_files(
     clean: dict[str, Any],
     errors: dict[str, str],
@@ -110,16 +133,7 @@ def check_files(
     typed an invalid one, it is in `errors`, not in `clean`, and the
     certificate is still needed. Telling them both now saves a round trip.
     """
-    checked: dict[str, tuple[str, bytes]] = {}
-    for field in FILE_FIELDS:
-        content = files.get(field)
-        if content is None:
-            continue
-        ext, error = check_file(content)
-        if error:
-            errors[field] = error
-        else:
-            checked[field] = (ext, content)
+    checked = _check_uploads(files, errors)
 
     if files.get("pan_card") is None:
         errors["pan_card"] = PAN_REQUIRED
@@ -136,7 +150,7 @@ def check_files(
     return checked
 
 
-def find_duplicates(conn, clean: dict[str, Any]) -> dict[str, str]:
+def find_duplicates(conn, clean: dict[str, Any], exclude_id: int | None = None) -> dict[str, str]:
     """Return {field: message} for email / PAN / GST already in use.
 
     Only fields that passed validation are looked up (an invalid email
@@ -144,11 +158,17 @@ def find_duplicates(conn, clean: dict[str, Any]) -> dict[str, str]:
     Email matches ignoring case because the column's collation is
     case-insensitive (utf8mb4_0900_ai_ci).
 
+    exclude_id: on an edit, the vendor being edited. Its own values are
+    not "taken by someone else", so keeping its email (or changing only
+    its case) is fine.
+
     This is for friendly messages only. Two requests at the same moment
     can both pass it; the UNIQUE indexes then stop the second one, and
-    create_vendor turns that error into the same message.
+    create_vendor / update_vendor turn that error into the same message.
     """
     errors: dict[str, str] = {}
+    # id 0 never exists (ids start at 1), so "id <> 0" excludes nobody.
+    skip = exclude_id or 0
     with conn.cursor() as cur:
         for field, message in UNIQUE_FIELDS.items():
             value = clean.get(field)
@@ -156,7 +176,10 @@ def find_duplicates(conn, clean: dict[str, Any]) -> dict[str, str]:
                 continue
             # `field` comes from UNIQUE_FIELDS above, never from the user,
             # so putting it in the SQL text is safe; the value is a parameter.
-            cur.execute(f"SELECT 1 FROM vendors WHERE {field} = %s LIMIT 1", (value,))
+            cur.execute(
+                f"SELECT 1 FROM vendors WHERE {field} = %s AND id <> %s LIMIT 1",
+                (value, skip),
+            )
             if cur.fetchone():
                 errors[field] = message
     return errors
@@ -294,7 +317,7 @@ def validate_list_params(raw: dict[str, str | None]) -> tuple[dict[str, Any], di
         value = (raw.get(field) or "").strip()
         if not value:
             continue
-        picked = _pick_choice(value, choices)
+        picked = pick_choice(value, choices)
         if picked is None:
             errors[field] = message
         else:
@@ -462,7 +485,21 @@ def create_vendor(
         (None, errors)  - nothing saved; {field: message}.
     Raises:
         Anything unexpected (DB down, disk error) after rolling back and
-        removing the files this call wrote.
+        removing the files this call wrote. A deadlock or lock wait
+        timeout is first retried once (see _retry_on_lock_error).
+    """
+    return _retry_on_lock_error(
+        conn, lambda: _create_attempt(conn, data, files, upload_dir, now)
+    )
+
+
+def _create_attempt(
+    conn, data, files, upload_dir, now
+) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """One try of create_vendor, up to and including the commit.
+
+    Returns what create_vendor returns. Everything is checked again on
+    each try: on a retry, someone may have taken the email in between.
     """
     clean, errors = validate_vendor(data)
     checked = check_files(clean, errors, files)
@@ -490,6 +527,8 @@ def create_vendor(
                     "INSERT INTO documents (vendor_id, doc_type, file_path) VALUES (%s, %s, %s)",
                     (vendor_id, doc_type, name),
                 )
+        # Read it back BEFORE the commit (see _read_back).
+        vendor = _read_back(conn, vendor_id)
         conn.commit()
     except Exception as exc:
         _undo(conn, upload_dir, saved)
@@ -498,23 +537,333 @@ def create_vendor(
             return None, {field: UNIQUE_FIELDS[field]}
         raise
 
-    return get_vendor(conn, vendor_id), {}
+    return vendor, {}
+
+
+def _read_back(conn, vendor_id: int) -> dict[str, Any]:
+    """The vendor as this transaction saved it, read just BEFORE the commit.
+
+    Why before: right after our commit another request may soft-delete
+    the vendor (a delete waiting on our row lock goes the moment we
+    commit). Reading afterwards would then find nothing, and the admin
+    would get an empty answer for an edit that WAS saved. Before the
+    commit the row is still ours (inserted or locked by us) and our own
+    changes are visible, so this is exactly what the commit saves.
+    """
+    vendor = get_vendor(conn, vendor_id)
+    if vendor is None:
+        # Cannot happen while we hold the row; never hand back "nothing".
+        raise VendorNotFound(vendor_id)
+    return vendor
+
+
+# MySQL error numbers for "this transaction lost a race for a lock".
+_ER_LOCK_WAIT_TIMEOUT = 1205
+_ER_LOCK_DEADLOCK = 1213
+_LOCK_ERRORS = {_ER_LOCK_WAIT_TIMEOUT, _ER_LOCK_DEADLOCK}
+
+
+def _retry_on_lock_error(conn, attempt):
+    """Run attempt(); if MySQL reports a deadlock or a lock wait timeout,
+    run it ONCE more from the very start. A second one is raised.
+
+    InnoDB deadlocks are normal when requests run at the same time, and
+    MySQL's documented advice is simply to retry the transaction.
+
+    `attempt` must undo its own work before raising (roll back, delete
+    the files it wrote), as _create_attempt / _update_attempt do, and
+    must stop at the commit: nothing after a commit may be repeated.
+    """
+    for try_number in (1, 2):
+        try:
+            return attempt()
+        except pymysql.err.OperationalError as exc:
+            if exc.args[0] not in _LOCK_ERRORS:
+                raise
+            # A lock wait timeout ends only the statement, not the
+            # transaction, and it can come before the attempt's own undo
+            # (e.g. while waiting for the vendor row lock). Release it.
+            _rollback_quietly(conn)
+            if try_number == 2:
+                raise
+
+
+def _rollback_quietly(conn) -> None:
+    """Roll back, best effort: if the rollback itself fails (e.g. the
+    connection dropped), MySQL discards the unfinished transaction on its
+    own, and the caller's original error is the one worth reporting."""
+    try:
+        conn.rollback()
+    except Exception:
+        pass
 
 
 def _undo(conn, upload_dir: Path, saved: list[str]) -> None:
     """Roll back and delete the files this call wrote.
 
-    Each step is best effort: if the rollback itself fails (e.g. the
-    connection dropped), MySQL discards the unfinished transaction on its
-    own, and we still want the files gone. A file that cannot be deleted
-    is left rather than hiding the original error behind a new one.
+    Each step is best effort (see _rollback_quietly). A file that cannot
+    be deleted is left rather than hiding the original error behind a
+    new one.
     """
-    try:
-        conn.rollback()
-    except Exception:
-        pass
+    _rollback_quietly(conn)
     for name in saved:
         try:
             delete_file(upload_dir, name)
         except (OSError, ValueError):
             pass
+
+
+# ---------------------------------------------------------------------------
+# Edit
+# ---------------------------------------------------------------------------
+
+GST_CERT_NEW_NUMBER = "Upload the GST certificate for the new GST number."
+PAN_CARD_NEW_NUMBER = "Upload the PAN card copy for the new PAN number."
+# Two replaces of the same document within one second would get the same
+# file name (the timestamp has whole seconds) and save_file never
+# overwrites. Rare, and a retry a second later works.
+TRY_AGAIN = "Please try again in a moment."
+
+
+class VendorNotFound(LookupError):
+    """The vendor does not exist or is soft-deleted (the route answers 404)."""
+
+
+def check_edit_files(
+    clean: dict[str, Any],
+    errors: dict[str, str],
+    files: dict[str, bytes | None],
+    current: dict[str, Any],
+    on_file: dict[str, str],
+) -> dict[str, tuple[str, bytes]]:
+    """Like check_files, but for an edit: the rules apply to the vendor
+    AS IT WILL BE after the edit.
+
+    Args:
+        current: the vendor's stored pan_number and gst_number.
+        on_file: {doc_type: file_path} of the documents it has now.
+
+    Rules:
+        * A NEW PAN number needs a new PAN card in this request: the card
+          on file shows the old number. Same PAN: the card is optional
+          (sent = replace).
+        * A NEW GST number (none before, or a different one) needs a new
+          certificate, for the same reason. Same GST number: optional,
+          as long as a certificate is on file.
+        * No GST number: a certificate upload is rejected as on create.
+          One on file is deleted by update_vendor after the commit.
+        * Cancelled cheque: always optional; sent = add or replace.
+    "New" compares CLEANED values, so "abcde1234f" is the same PAN as
+    the stored "ABCDE1234F".
+    """
+    checked = _check_uploads(files, errors)
+
+    pan = clean.get("pan_number")
+    if files.get("pan_card") is None:
+        if pan is not None and pan != current["pan_number"]:
+            errors["pan_card"] = PAN_CARD_NEW_NUMBER
+        elif "PAN_CARD" not in on_file:
+            # Should not happen (create requires one), but every vendor
+            # must keep a PAN card.
+            errors["pan_card"] = PAN_REQUIRED
+
+    gst = clean.get("gst_number")
+    has_cert = files.get("gst_certificate") is not None
+    if gst is not None:
+        if not has_cert:
+            if gst != current["gst_number"]:
+                errors["gst_certificate"] = GST_CERT_NEW_NUMBER
+            elif "GST_CERTIFICATE" not in on_file:
+                errors["gst_certificate"] = GST_CERT_REQUIRED
+    elif "gst_number" in errors:
+        # An invalid GST number was typed: we cannot tell yet if it is
+        # new. Ask for a certificate only if there is none at all,
+        # which is what create would say too.
+        if not has_cert and "GST_CERTIFICATE" not in on_file:
+            errors["gst_certificate"] = GST_CERT_REQUIRED
+    elif has_cert and "gst_certificate" not in errors:
+        errors["gst_certificate"] = GST_CERT_WITHOUT_NUMBER
+    return checked
+
+
+def update_vendor(
+    conn,
+    vendor_id: int,
+    data: dict[str, Any],
+    files: dict[str, bytes | None],
+    upload_dir: Path,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """Full update of one vendor: every field, plus any documents sent.
+
+    Args: like create_vendor, plus the id of the vendor to edit.
+        files: only the documents to add or replace; a missing one keeps
+               what is on file.
+
+    Returns:
+        (vendor, {})    - saved; vendor as returned by get_vendor().
+        (None, errors)  - nothing changed; {field: message}.
+    Raises:
+        VendorNotFound  - no such vendor, or it is soft-deleted.
+        Anything unexpected, after rolling back and removing the NEW
+        files this call wrote (the old files are never touched then).
+
+    Order (see CLAUDE.md, "Backend design"):
+        1. Lock the vendor row (SELECT ... FOR UPDATE), then read its
+           documents (plain read). Locking FIRST means a second edit of
+           the same vendor waits for this one, so the rules below never
+           look at stale data, and two edits cannot both decide to
+           delete the same old file.
+        2. Validate fields, files, edit rules, duplicates. Any error:
+           roll back (releases the lock), nothing written.
+        3. Same transaction: UPDATE the vendor, save each new file, point
+           its documents row at it (or insert one), delete the GST
+           certificate row if the GST number was cleared, read the
+           vendor back (_read_back). Commit.
+        4. Only AFTER the commit: delete the replaced files and the
+           cleared certificate's file. Before the commit they are still
+           what the DB points at; a failed transaction must leave them.
+    Steps 1-3 are retried once on a deadlock or lock wait timeout (see
+    _retry_on_lock_error); step 4 runs once, after the commit.
+    """
+    vendor, to_delete, errors = _retry_on_lock_error(
+        conn, lambda: _update_attempt(conn, vendor_id, data, files, upload_dir, now)
+    )
+    if errors:
+        return None, errors
+
+    for name in to_delete:
+        try:
+            delete_file(upload_dir, name)
+        except (OSError, ValueError):
+            # The edit IS saved; failing the request now would tell the
+            # admin it was not. The old file stays on disk as a stray,
+            # unused file (known limit: nothing cleans strays up yet).
+            pass
+
+    # Read back before the commit (_read_back), so a delete that comes
+    # right after our commit cannot turn a saved edit into "nothing".
+    return vendor, {}
+
+
+def _update_attempt(
+    conn, vendor_id, data, files, upload_dir, now
+) -> tuple[dict[str, Any] | None, list[str], dict[str, str]]:
+    """One try of update_vendor, steps 1-3 (up to and including the commit).
+
+    Returns (saved vendor, old files to delete now that the commit is
+    done, {}) or (None, [], errors). Everything is read and checked
+    again on each try.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT pan_number, gst_number FROM vendors"
+            " WHERE id = %s AND is_deleted = FALSE FOR UPDATE",
+            (vendor_id,),
+        )
+        current = cur.fetchone()
+        if current is None:
+            conn.rollback()
+            raise VendorNotFound(vendor_id)
+        # A plain SELECT on purpose, NOT "FOR UPDATE":
+        # * No lock is needed. A vendor's documents rows only change while
+        #   that vendor's row is locked (here, just above), and
+        #   create_vendor only inserts documents for its own brand-new
+        #   vendor. So the vendor lock already keeps them still.
+        # * It still sees the latest committed rows. MySQL takes this
+        #   transaction's snapshot at its first plain read, which is this
+        #   one, AFTER we got the vendor lock, i.e. after any earlier edit
+        #   of this vendor committed.
+        # * FOR UPDATE here also locked the GAPS next to these rows in the
+        #   index. Another vendor's edit inserting a documents row could
+        #   land in such a gap and wait on us while we waited on it (for an
+        #   email it had just taken): a deadlock, seen by QA.
+        cur.execute(
+            "SELECT doc_type, file_path FROM documents WHERE vendor_id = %s",
+            (vendor_id,),
+        )
+        on_file = {row["doc_type"]: row["file_path"] for row in cur.fetchall()}
+
+    clean, errors = validate_vendor(data)
+    checked = check_edit_files(clean, errors, files, current, on_file)
+    errors.update(find_duplicates(conn, clean, exclude_id=vendor_id))
+    if errors:
+        conn.rollback()
+        return None, [], errors
+
+    now = now or datetime.now()
+    saved: list[str] = []      # new files written by this call
+    to_delete: list[str] = []  # old files to remove after the commit
+    try:
+        with conn.cursor() as cur:
+            # Every editable column, never id / is_deleted / deleted_at /
+            # created_at (VENDOR_COLUMNS holds only the form fields).
+            cur.execute(
+                f"UPDATE vendors SET {', '.join(f'{col} = %s' for col in VENDOR_COLUMNS)}"
+                " WHERE id = %s",
+                tuple(clean[col] for col in VENDOR_COLUMNS) + (vendor_id,),
+            )
+            for field, (ext, content) in checked.items():
+                doc_type = FILE_FIELDS[field]
+                try:
+                    name = save_file(
+                        upload_dir, make_filename(vendor_id, doc_type, ext, now), content
+                    )
+                except FileExistsError:
+                    _undo(conn, upload_dir, saved)
+                    return None, [], {field: TRY_AGAIN}
+                saved.append(name)
+                if doc_type in on_file:
+                    cur.execute(
+                        "UPDATE documents SET file_path = %s, uploaded_at = CURRENT_TIMESTAMP"
+                        " WHERE vendor_id = %s AND doc_type = %s",
+                        (name, vendor_id, doc_type),
+                    )
+                    to_delete.append(on_file[doc_type])
+                else:
+                    cur.execute(
+                        "INSERT INTO documents (vendor_id, doc_type, file_path)"
+                        " VALUES (%s, %s, %s)",
+                        (vendor_id, doc_type, name),
+                    )
+            if clean["gst_number"] is None and "GST_CERTIFICATE" in on_file:
+                # GST number cleared: the certificate goes too (row now,
+                # file after the commit).
+                cur.execute(
+                    "DELETE FROM documents WHERE vendor_id = %s AND doc_type = 'GST_CERTIFICATE'",
+                    (vendor_id,),
+                )
+                to_delete.append(on_file["GST_CERTIFICATE"])
+        vendor = _read_back(conn, vendor_id)
+        conn.commit()
+    except Exception as exc:
+        _undo(conn, upload_dir, saved)
+        field = _duplicate_field(exc)
+        if field is not None:
+            return None, [], {field: UNIQUE_FIELDS[field]}
+        raise
+
+    return vendor, to_delete, {}
+
+
+# ---------------------------------------------------------------------------
+# Delete
+# ---------------------------------------------------------------------------
+
+def soft_delete_vendor(conn, vendor_id: int) -> bool:
+    """Soft-delete one vendor. True if it was deleted now, False if it is
+    missing or was already deleted (the route answers 404 for both).
+
+    Only is_deleted and deleted_at change. The documents rows and files
+    are KEPT (mentor's decision, CLAUDE.md): they are simply no longer
+    listed or served. "AND is_deleted = FALSE" keeps the first deleted_at
+    when the same vendor is deleted twice.
+    """
+    with conn.cursor() as cur:
+        changed = cur.execute(
+            "UPDATE vendors SET is_deleted = TRUE, deleted_at = CURRENT_TIMESTAMP"
+            " WHERE id = %s AND is_deleted = FALSE",
+            (vendor_id,),
+        )
+    conn.commit()
+    return changed == 1

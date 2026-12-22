@@ -6,9 +6,8 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T5 | Update and delete endpoints | backend-dev | | | |
 | T6 | React frontend | frontend-dev | | | |
-| T7 | README, screenshots, demo prep | Dhruv | | | |
+| T7 | README, screenshots, demo prep | Dhruv | | | Also commit docs/vendor-portal-discussion.md (Dhruv, 2026-12-22): update sections 1, 7, 10 or mark as a 22 Dec snapshot; check no spec wording is copied. |
 | T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | |
 
 ## In progress
@@ -25,7 +24,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T4 | List endpoint: pagination, search, filters | backend-dev | `claude/T4-read-endpoints` | | GET /vendors (page/search/filters), GET /vendors/{id}, GET /documents/{id} (view/download). QA round 1 FAIL (5 cases: ids/pages over Python's 4300-digit int limit gave 500), fixed in 8082d45; QA round 2 PASS, 1030 passed / 2 skipped. Waiting for Gate 2. |
+| T5 | Update and delete endpoints | backend-dev | `claude/T5-edit-delete` | | PUT /vendors/{id} (full update, replace/add documents, GST/PAN change needs a new document, old files deleted after commit), DELETE /vendors/{id} (soft, 204, files kept). QA round 1 FAIL (2 races: deadlock -> 500; 200 with null body), fixed in 67b4ad2/8b40f60/6f7c307 (no gap locks, retry once on deadlock, read back before commit); QA round 2 PASS, 1292 passed / 2 skipped. Waiting for Gate 2. |
 
 ## Done
 
@@ -34,8 +33,15 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T1 | Update local DB for unique GST (`ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);`) if created before 22 Dec | Dhruv | | | Checked 2026-12-22: uq_vendors_gst present on vendor_portal. |
 | T2 | File-handling module: MIME/size check, naming, save/delete, with tests (pilot) | backend-dev | `claude/T2-file-handling` | 8 | QA round 1 FAIL (6 Windows filename cases), fixed in 2fff8d8; QA round 2 PASS, 466 passed / 2 skipped. Merged 2026-12-22. |
 | T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev | `claude/T3-create-vendor` | 9 | POST /vendors + Postman collection started. QA PASS first round, 643 passed / 2 skipped. GET /documents/{id} moved to T4. Merged 2026-12-22. |
+| T4 | List endpoint: pagination, search, filters | backend-dev | `claude/T4-read-endpoints` | 10 | GET /vendors (page/search/filters), GET /vendors/{id}, GET /documents/{id} (view/download). QA round 1 FAIL (5 cases: ids/pages over Python's 4300-digit int limit gave 500), fixed in 8082d45; QA round 2 PASS, 1030 passed / 2 skipped. Merged 2026-12-22. |
 
 ## Standups
+
+### 2026-12-22 (late)
+
+- **Done since last standup:** PR 10 (T4) merged. T5 built; QA found 2 race conditions, developer fixed them, QA round 2 passed.
+- **Doing next:** Gate 2 and PR for T5 (last backend task), then T6 (React frontend).
+- **Blocked:** nothing.
 
 ### 2026-12-22 (night)
 
