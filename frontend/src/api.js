@@ -14,6 +14,11 @@ export const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 export const NETWORK_ERROR = 'Could not reach the server. Is the backend running?'
 
+// A 200 whose body is not what the page expects (not JSON at all, e.g. a
+// proxy's HTML page, or JSON of the wrong shape). Checked here, once, so
+// the pages can trust what they get and never crash on it.
+export const BAD_ANSWER_ERROR = 'The server sent an answer the page could not read. Please try again.'
+
 /**
  * Error thrown by every API call.
  *   status      - HTTP status, or 0 when the server could not be reached
@@ -49,10 +54,23 @@ export function buildListUrl({ page, search, category, status } = {}) {
 /**
  * One page of vendors.
  * Resolves to {items, page, page_size, total, total_pages}.
- * Throws ApiError (see above) on any failure.
+ * Throws ApiError (see above) on any failure, including a body of the
+ * wrong shape.
  */
 export async function listVendors(params = {}) {
-  return getJson(buildListUrl(params))
+  const body = await getJson(buildListUrl(params))
+  if (!isListBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
+  return body
+}
+
+// The list page reads items.length and does arithmetic with page and
+// total_pages, so those must have the right type. items must be there.
+// A number field that is missing is allowed (the page then leaves out
+// the count or the pagination); one that is there with the wrong type,
+// like "3" as text, is not.
+function isListBody(body) {
+  if (body === null || typeof body !== 'object' || !Array.isArray(body.items)) return false
+  return ['page', 'total', 'total_pages'].every((key) => body[key] === undefined || Number.isFinite(body[key]))
 }
 
 // Shared by every GET: fetch, then turn failures into ApiError.
@@ -67,7 +85,11 @@ async function getJson(url) {
   }
 
   if (response.ok) {
-    return response.json()
+    try {
+      return await response.json()
+    } catch {
+      throw new ApiError(BAD_ANSWER_ERROR, { status: response.status })
+    }
   }
 
   if (response.status === 422) {

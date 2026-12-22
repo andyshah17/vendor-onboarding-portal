@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { API_BASE, ApiError, NETWORK_ERROR, buildListUrl, listVendors } from './api'
+import { API_BASE, ApiError, BAD_ANSWER_ERROR, NETWORK_ERROR, buildListUrl, listVendors } from './api'
 import { jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
 describe('buildListUrl', () => {
@@ -77,5 +77,40 @@ describe('listVendors', () => {
     expect(error.status).toBe(500)
     expect(error.message).toMatch(/error 500/)
     expect(error.fieldErrors).toEqual({})
+  })
+
+  it('turns a 200 whose body is not JSON into the friendly ApiError', async () => {
+    mockFetch(() =>
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('Unexpected token <')) }),
+    )
+
+    const error = await listVendors().catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.message).toBe(BAD_ANSWER_ERROR)
+    expect(error.fieldErrors).toEqual({})
+  })
+
+  it('rejects a 200 list body without an items array', async () => {
+    for (const body of [{ total: 3 }, { items: 'x', page: 1, total: 0, total_pages: 0 }, null, [], 'text']) {
+      mockFetch(() => Promise.resolve(jsonResponse(body)))
+      const error = await listVendors().catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects a 200 list body whose page, total or total_pages is not a number', async () => {
+    for (const field of ['page', 'total', 'total_pages']) {
+      const body = { ...listPage([vendor()]), [field]: '3' }
+      mockFetch(() => Promise.resolve(jsonResponse(body)))
+      const error = await listVendors().catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('accepts a list body whose number fields are missing (only a wrong type is rejected)', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ items: [] })))
+    await expect(listVendors()).resolves.toEqual({ items: [] })
   })
 })
