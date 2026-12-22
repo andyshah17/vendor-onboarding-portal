@@ -16,6 +16,9 @@ export function formatDate(value) {
   // as 2 Mar), which would hide bad data behind a believable date. Show
   // the text as it came instead, as promised above.
   if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return value
+  // MySQL's DATETIME starts at year 1000, so an earlier year is bad data.
+  // Date would also misread it: new Date(50, ...) means 1950, not year 50.
+  if (year < 1000) return value
   const date = new Date(year, month - 1, day)
   return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }

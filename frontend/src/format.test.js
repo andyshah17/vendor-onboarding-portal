@@ -29,6 +29,12 @@ describe('formatDate', () => {
     expect(formatDate('2000-02-29T10:00:00')).toBe('29 Feb 2000')
     expect(formatDate('2100-02-29T10:00:00')).toBe('2100-02-29T10:00:00') // divisible by 100, not 400
   })
+
+  it('shows a year below 1000 as it came (MySQL DATETIME starts at year 1000)', () => {
+    expect(formatDate('0050-06-15T10:00:00')).toBe('0050-06-15T10:00:00')
+    expect(formatDate('0999-12-31')).toBe('0999-12-31')
+    expect(formatDate('1000-01-01')).toBe('1 Jan 1000')
+  })
 })
 
 describe('countVendors', () => {
