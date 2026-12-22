@@ -1,0 +1,97 @@
+// All calls to the backend go through this file, so the pages never build
+// URLs or read error bodies themselves.
+//
+// Error shapes come from backend/app/main.py:
+//   422 -> {"errors": {field: message}}   (bad input; show next to the field)
+//   404 -> {"error": message}
+// Anything else (500, server down, no network) becomes one friendly message:
+// the admin cannot fix those from the page, so field details would not help.
+
+// Where the backend runs. Vite puts variables starting with VITE_ from a
+// frontend/.env file on import.meta.env; without one we use the backend's
+// default address. The trailing "/" is dropped so paths join cleanly.
+export const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')
+
+export const NETWORK_ERROR = 'Could not reach the server. Is the backend running?'
+
+/**
+ * Error thrown by every API call.
+ *   status      - HTTP status, or 0 when the server could not be reached
+ *   fieldErrors - {field: message} from a 422, otherwise {}
+ */
+export class ApiError extends Error {
+  constructor(message, { status = 0, fieldErrors = {} } = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.fieldErrors = fieldErrors
+  }
+}
+
+/**
+ * Build the GET /vendors URL. Empty values are left out, so "no filter"
+ * never reaches the backend as "category=" (cleaner URLs in the network tab).
+ * page is passed through as text on purpose: the backend decides whether
+ * "abc" or "0" is valid and answers with its own message.
+ */
+export function buildListUrl({ page, search, category, status } = {}) {
+  const params = new URLSearchParams()
+  const values = { page, search: search?.trim(), category, status }
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== null && String(value) !== '') {
+      params.set(key, String(value))
+    }
+  }
+  const query = params.toString()
+  return `${API_BASE}/vendors${query ? `?${query}` : ''}`
+}
+
+/**
+ * One page of vendors.
+ * Resolves to {items, page, page_size, total, total_pages}.
+ * Throws ApiError (see above) on any failure.
+ */
+export async function listVendors(params = {}) {
+  return getJson(buildListUrl(params))
+}
+
+// Shared by every GET: fetch, then turn failures into ApiError.
+async function getJson(url) {
+  let response
+  try {
+    response = await fetch(url, { headers: { Accept: 'application/json' } })
+  } catch {
+    // fetch only rejects when no answer came back at all: server down,
+    // no network, or a CORS refusal. The browser hides which one it was.
+    throw new ApiError(NETWORK_ERROR)
+  }
+
+  if (response.ok) {
+    return response.json()
+  }
+
+  if (response.status === 422) {
+    const body = await readJson(response)
+    const fieldErrors = body && typeof body.errors === 'object' && body.errors !== null ? body.errors : {}
+    throw new ApiError('Please check the highlighted values.', { status: 422, fieldErrors })
+  }
+
+  if (response.status === 404) {
+    const body = await readJson(response)
+    throw new ApiError(body?.error || 'Not found.', { status: 404 })
+  }
+
+  // 500 and friends: the server answered, so "is it running?" would mislead.
+  throw new ApiError(`The server had a problem (error ${response.status}). Please try again.`, {
+    status: response.status,
+  })
+}
+
+// A body that is not JSON (e.g. a proxy's HTML error page) counts as empty.
+async function readJson(response) {
+  try {
+    return await response.json()
+  } catch {
+    return null
+  }
+}

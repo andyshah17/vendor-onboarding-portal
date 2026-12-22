@@ -12,7 +12,9 @@ export default defineConfig({
     environment: 'jsdom',
     // Runs before every test file: adds matchers like toBeInTheDocument().
     setupFiles: './src/test/setup.js',
-    // Fresh fetch mocks for each test, so one test cannot leak into another.
+    // Fresh mocks (and the real fetch back) after each test, so one test
+    // cannot leak into another.
     restoreMocks: true,
+    unstubGlobals: true,
   },
 })
