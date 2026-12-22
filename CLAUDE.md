@@ -13,6 +13,25 @@ I am an intern doing this to learn. Speed matters less than me understanding and
 - **Git:** work on a branch, small regular commits (the spec grades "clean, regular commits"), open a PR. **Never merge**; I merge myself. Never push to `main`.
 - If a rule below conflicts with what I say in chat, ask me which one wins.
 
+## Agent team (main session = tech lead)
+
+The main session is the tech lead. The role agents live in `.claude/agents/`: `scrum-master`, `backend-dev`, `frontend-dev`, `qa-tester`. Design: `docs/superpowers/specs/2026-12-22-agent-team-design.md`.
+
+Flow for one task:
+
+1. Pick the next Backlog task on `docs/board.md`.
+2. **Gate 1:** show me the task's plan (what will be built, which files, the approach, the alternative) and wait for my yes.
+3. Dispatch the developer with `isolation: "worktree"` (its own copy of the repo) and the branch name `claude/<task-id>-<short-name>`. Do not create the branch yourself: the developer creates it inside its worktree with `git switch -c`. Every task has its own branch.
+4. Review the diff. Send it back if it touches a file outside the developer's folder, edits a `*_qa.py` file, adds a package, changes `schema.sql`, or contains wording copied from the spec in `private/` (`private/` is git-ignored, so look at the new text itself, not for a path).
+5. Dispatch `qa-tester` in the developer's worktree folder, on its branch. On FAIL, send the failures back to the developer, repeat step 4 on the new commits, then run QA again.
+6. **Gate 2:** show me QA's report and a summary of the diff, and wait for my yes.
+7. Push the branch and open the PR (what, why, alternative, QA verdict). I merge.
+8. Dispatch `scrum-master` after each state change to update the board. Board edits are committed on the current task's branch and go in with its PR. A merged task moves to Done at the start of the next task.
+
+My yes at Gate 1 covers creating and editing the files named in that task's plan; agents need no further yes for those. Anything outside the plan, they stop and report.
+
+One task in flight at a time, unless I approve running a backend and a frontend task together.
+
 ## Project
 
 Vendor Onboarding Portal, an internship assignment. An admin registers vendors, uploads their documents, lists/searches them, edits them and soft-deletes them. All input validated before saving.
@@ -41,7 +60,9 @@ backend/
   tests/test_validation.py  pytest tests for validation.py
   pytest.ini, requirements-dev.txt
 frontend/                 React app (empty so far)
+.claude/agents/           role agents (scrum-master, backend-dev, frontend-dev, qa-tester)
 docs/
+  board.md                task board kept by scrum-master
   er-diagram.md           Mermaid ER diagram (+ .png / .svg exports)
   flowchart.html          every flow, rule and decision; open it in a browser
   screenshots/
