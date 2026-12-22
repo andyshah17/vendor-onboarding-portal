@@ -75,7 +75,10 @@ CREATE TABLE vendors (
     -- Spec: optional, 15-character GSTIN. NULL means "not entered".
     -- Backend must turn an empty string '' into NULL before saving,
     -- otherwise the CHECK below rejects ''.
-    -- Not UNIQUE: the spec does not ask for it (see PR notes).
+    -- UNIQUE (mentor's decision, 2026-12-22; the spec does not ask for
+    -- it). See uq_vendors_gst below. MySQL allows many NULLs in a
+    -- UNIQUE index, so any number of vendors can have no GST number.
+    -- That is the second reason '' must become NULL: two '' would clash.
     gst_number    CHAR(15)      NULL,
 
     -- Spec: dropdown with four fixed values. ENUM makes MySQL reject
@@ -83,7 +86,8 @@ CREATE TABLE vendors (
     -- ALTER TABLE (fine for this project).
     category      ENUM('IT', 'Logistics', 'Manufacturing', 'Services') NOT NULL,
 
-    -- Spec: required. Lengths are my choice; the spec gives none.
+    -- Spec: required. The spec gives no lengths; the mentor approved
+    -- these (2026-12-22).
     address       VARCHAR(255)  NOT NULL,
     city          VARCHAR(100)  NOT NULL,
 
@@ -96,7 +100,8 @@ CREATE TABLE vendors (
     status        ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
 
     -- Soft delete (spec section 3). Deleting a vendor does NOT remove
-    -- the row; it sets is_deleted = TRUE and deleted_at = now.
+    -- the row; it sets is_deleted = TRUE and deleted_at = now. The
+    -- vendor's document rows and files are kept too.
     -- Every normal query must add  WHERE is_deleted = FALSE.
     -- BOOLEAN in MySQL is really TINYINT(1): FALSE = 0, TRUE = 1.
     is_deleted    BOOLEAN       NOT NULL DEFAULT FALSE,
@@ -116,14 +121,15 @@ CREATE TABLE vendors (
 
     PRIMARY KEY (id),
 
-    -- Uniqueness. Decision: a soft-deleted vendor's email and PAN still
-    -- block new registrations, so a plain UNIQUE (covering deleted rows
-    -- too) is exactly right.
+    -- Uniqueness. Decision: a soft-deleted vendor's email, PAN and GST
+    -- number still block new registrations, so a plain UNIQUE (covering
+    -- deleted rows too) is exactly right.
     -- The backend should still check for duplicates first, to show a
     -- nice "email already registered" error; this index is the guard
     -- against two requests racing each other.
     UNIQUE KEY uq_vendors_email (email),
     UNIQUE KEY uq_vendors_pan   (pan_number),
+    UNIQUE KEY uq_vendors_gst   (gst_number),
 
     -- Speeds up the vendor list: "not deleted, newest first".
     INDEX idx_vendors_list (is_deleted, created_at),
@@ -212,9 +218,9 @@ CREATE TABLE documents (
     -- vendor_id must point at a real vendor.
     -- ON DELETE CASCADE: if a vendor row were ever HARD-deleted, its
     -- document rows would go with it. With soft delete the vendor row
-    -- is never removed, so this does not fire in normal use: the
-    -- backend deletes the files and the document rows itself when it
-    -- soft-deletes a vendor (decision: files + rows removed, no restore).
+    -- is never removed, so this does not fire in normal use, and a
+    -- soft-deleted vendor keeps its document rows and files (mentor's
+    -- decision, 2026-12-22; it overrides spec section 4).
     -- RESTRICT on update: vendor ids never change.
     CONSTRAINT fk_documents_vendor
         FOREIGN KEY (vendor_id) REFERENCES vendors (id)
@@ -233,5 +239,7 @@ CREATE TABLE documents (
 -- 4. Sanitising: trim spaces, uppercase PAN/GST, strip HTML tags,
 --    strip spaces and leading +91 from phone, '' -> NULL for GST.
 -- 5. File type (real MIME type: PDF/JPG/PNG) and size (max 2 MB).
--- 6. Soft delete must, in one go: set is_deleted/deleted_at, delete
---    the vendor's document rows, and delete the files from disk.
+-- 6. Soft delete only sets is_deleted/deleted_at. It keeps the document
+--    rows and files, but the backend must not serve them any more.
+-- 7. When a document is replaced, delete the OLD file from disk, and
+--    only after the commit has succeeded.

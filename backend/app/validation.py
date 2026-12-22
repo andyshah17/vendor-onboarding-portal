@@ -24,7 +24,7 @@ Field names match the columns in backend/schema.sql exactly, so `clean`
 can be passed straight to an INSERT/UPDATE.
 
 NOT done here (other layers own these):
-    * Uniqueness of email / PAN      -> needs the database.
+    * Uniqueness of email/PAN/GST    -> needs the database.
     * File type / size / "GST number entered => GST certificate
       required"                      -> upload layer (needs the files).
 """
