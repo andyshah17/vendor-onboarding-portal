@@ -96,6 +96,28 @@ GST_CERT_WITHOUT_NUMBER = (
 # Checks before writing anything
 # ---------------------------------------------------------------------------
 
+def _check_uploads(
+    files: dict[str, bytes | None],
+    errors: dict[str, str],
+) -> dict[str, tuple[str, bytes]]:
+    """Check each uploaded file on its own (empty, size, type).
+
+    Shared by create and edit, so both give the same messages. Adds
+    problems to `errors` and returns {field: (ext, bytes)} for the good ones.
+    """
+    checked: dict[str, tuple[str, bytes]] = {}
+    for field in FILE_FIELDS:
+        content = files.get(field)
+        if content is None:
+            continue
+        ext, error = check_file(content)
+        if error:
+            errors[field] = error
+        else:
+            checked[field] = (ext, content)
+    return checked
+
+
 def check_files(
     clean: dict[str, Any],
     errors: dict[str, str],
@@ -110,16 +132,7 @@ def check_files(
     typed an invalid one, it is in `errors`, not in `clean`, and the
     certificate is still needed. Telling them both now saves a round trip.
     """
-    checked: dict[str, tuple[str, bytes]] = {}
-    for field in FILE_FIELDS:
-        content = files.get(field)
-        if content is None:
-            continue
-        ext, error = check_file(content)
-        if error:
-            errors[field] = error
-        else:
-            checked[field] = (ext, content)
+    checked = _check_uploads(files, errors)
 
     if files.get("pan_card") is None:
         errors["pan_card"] = PAN_REQUIRED
@@ -136,7 +149,7 @@ def check_files(
     return checked
 
 
-def find_duplicates(conn, clean: dict[str, Any]) -> dict[str, str]:
+def find_duplicates(conn, clean: dict[str, Any], exclude_id: int | None = None) -> dict[str, str]:
     """Return {field: message} for email / PAN / GST already in use.
 
     Only fields that passed validation are looked up (an invalid email
@@ -144,11 +157,17 @@ def find_duplicates(conn, clean: dict[str, Any]) -> dict[str, str]:
     Email matches ignoring case because the column's collation is
     case-insensitive (utf8mb4_0900_ai_ci).
 
+    exclude_id: on an edit, the vendor being edited. Its own values are
+    not "taken by someone else", so keeping its email (or changing only
+    its case) is fine.
+
     This is for friendly messages only. Two requests at the same moment
     can both pass it; the UNIQUE indexes then stop the second one, and
-    create_vendor turns that error into the same message.
+    create_vendor / update_vendor turn that error into the same message.
     """
     errors: dict[str, str] = {}
+    # id 0 never exists (ids start at 1), so "id <> 0" excludes nobody.
+    skip = exclude_id or 0
     with conn.cursor() as cur:
         for field, message in UNIQUE_FIELDS.items():
             value = clean.get(field)
@@ -156,7 +175,10 @@ def find_duplicates(conn, clean: dict[str, Any]) -> dict[str, str]:
                 continue
             # `field` comes from UNIQUE_FIELDS above, never from the user,
             # so putting it in the SQL text is safe; the value is a parameter.
-            cur.execute(f"SELECT 1 FROM vendors WHERE {field} = %s LIMIT 1", (value,))
+            cur.execute(
+                f"SELECT 1 FROM vendors WHERE {field} = %s AND id <> %s LIMIT 1",
+                (value, skip),
+            )
             if cur.fetchone():
                 errors[field] = message
     return errors
