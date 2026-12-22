@@ -106,6 +106,7 @@ def test_list_search_and_filters(client, db):
     ({"page": "1.5"}, "page"),
     ({"page": "abc"}, "page"),
     ({"page": ""}, "page"),
+    ({"page": "1" * 5000}, "page"),
     ({"category": "Food"}, "category"),
     ({"status": "Deleted"}, "status"),
     ({"search": "x" * 101}, "search"),
@@ -142,7 +143,8 @@ def test_detail_returns_vendor_with_documents(client):
         assert hidden not in got.text
 
 
-@pytest.mark.parametrize("bad", ["999999", "abc", "0", "-1", "1.5", "99999999999999999999"])
+@pytest.mark.parametrize("bad", ["999999", "abc", "0", "-1", "1.5", "99999999999999999999",
+                                 "1" * 5000])
 def test_detail_404_for_missing_or_bad_id(client, bad):
     resp = client.get(f"/vendors/{bad}")
     assert resp.status_code == 404
@@ -212,7 +214,7 @@ def test_document_other_download_values_are_inline(client, flag):
     assert resp.headers["content-disposition"].startswith("inline;")
 
 
-@pytest.mark.parametrize("bad", ["999999", "abc", "0", "1.5"])
+@pytest.mark.parametrize("bad", ["999999", "abc", "0", "1.5", "1" * 5000])
 def test_document_404_missing_or_bad_id(client, bad):
     resp = client.get(f"/documents/{bad}")
     assert resp.status_code == 404

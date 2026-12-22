@@ -89,7 +89,8 @@ def test_params_none_values_are_defaults():
     assert clean == {"page": 1, "search": None, "category": None, "status": None}
 
 
-@pytest.mark.parametrize("page,expected", [("1", 1), ("2", 2), ("01", 1), ("250", 250)])
+@pytest.mark.parametrize("page,expected", [("1", 1), ("2", 2), ("01", 1), ("250", 250),
+                                           ("0" * 5000 + "7", 7), ("1" * 100, int("1" * 100))])
 def test_params_valid_page(page, expected):
     assert params(page=page)["page"] == expected
 
@@ -99,6 +100,14 @@ def test_params_valid_page(page, expected):
 def test_params_invalid_page(page):
     # "\u0663" is Arabic-Indic 3 and "\uff11" fullwidth 1: Python's int()
     # accepts them, we do not (ASCII digits only).
+    clean, errors = validate_list_params({"page": page})
+    assert errors == {"page": PAGE_ERROR}
+
+
+@pytest.mark.parametrize("page", ["1" * 101, "1" * 4301, "1" * 5000, "0" * 5000])
+def test_params_page_too_many_digits_is_an_error_not_a_crash(page):
+    # Python's int() refuses strings over 4300 digits (ValueError), so very
+    # long pages must be turned away before int() is ever called.
     clean, errors = validate_list_params({"page": page})
     assert errors == {"page": PAGE_ERROR}
 
@@ -151,13 +160,15 @@ def test_params_all_errors_at_once():
 # parse_id
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("raw,expected", [("1", 1), ("42", 42), ("4294967295", 4294967295)])
+@pytest.mark.parametrize("raw,expected", [("1", 1), ("42", 42), ("4294967295", 4294967295),
+                                          ("00001", 1), ("0" * 5000 + "42", 42)])
 def test_parse_id_valid(raw, expected):
     assert parse_id(raw) == expected
 
 
 @pytest.mark.parametrize("raw", ["0", "-1", "abc", "", "1.0", " 1", "4294967296",
-                                 "99999999999999999999999", "\u0663"])
+                                 "99999999999999999999999", "\u0663",
+                                 "1" * 11, "1" * 4301, "1" * 5000, "0" * 5000])
 def test_parse_id_invalid(raw):
     assert parse_id(raw) is None
 

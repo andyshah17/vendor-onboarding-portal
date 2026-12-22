@@ -207,6 +207,7 @@ def get_vendor(conn, vendor_id: int) -> dict[str, Any] | None:
 
 # vendors.id and documents.id are INT UNSIGNED in schema.sql.
 _MAX_ID = 4294967295
+_MAX_ID_DIGITS = len(str(_MAX_ID))  # 10
 _ASCII_DIGITS_RE = re.compile(r"[0-9]+")
 
 
@@ -223,7 +224,12 @@ def parse_id(raw: str) -> int | None:
     """
     if not isinstance(raw, str) or not _ASCII_DIGITS_RE.fullmatch(raw):
         return None
-    value = int(raw)
+    digits = raw.lstrip("0")
+    # Python's int() refuses strings over 4300 digits, and an INT UNSIGNED
+    # id has at most 10, so anything longer is "not found" without int().
+    if len(digits) > _MAX_ID_DIGITS:
+        return None
+    value = int(digits or "0")
     return value if 1 <= value <= _MAX_ID else None
 
 
@@ -232,6 +238,7 @@ def parse_id(raw: str) -> int | None:
 # ---------------------------------------------------------------------------
 
 PAGE_SIZE = 10
+PAGE_MAX_DIGITS = 100
 SEARCH_MAX_LENGTH = 100
 
 PAGE_ERROR = "Page must be a whole number of 1 or more."
@@ -253,7 +260,8 @@ def validate_list_params(raw: dict[str, str | None]) -> tuple[dict[str, Any], di
         keys: page (int, default 1) and the rest (str or None = no filter).
 
     Rules:
-        page     - ASCII digits only, 1 or more. Not trimmed: " 2" is an
+        page     - ASCII digits only, 1 or more, at most 100 digits after
+                   leading zeros. Not trimmed: " 2" is an
                    error, so a broken link shows up instead of half-working.
         search   - trimmed; blank = no filter; max 100 characters (a
                    search box needs no more, and it caps the work per query).
@@ -265,8 +273,11 @@ def validate_list_params(raw: dict[str, str | None]) -> tuple[dict[str, Any], di
 
     page = raw.get("page")
     if page is not None:
-        if _ASCII_DIGITS_RE.fullmatch(page) and int(page) >= 1:
-            clean["page"] = int(page)
+        digits = page.lstrip("0")
+        # Python's int() refuses strings over 4300 digits, so cap the length
+        # first; 100 digits is far past any real page and still just "empty".
+        if _ASCII_DIGITS_RE.fullmatch(page) and 0 < len(digits) <= PAGE_MAX_DIGITS:
+            clean["page"] = int(digits)
         else:
             errors["page"] = PAGE_ERROR
 
