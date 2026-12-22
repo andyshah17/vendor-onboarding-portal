@@ -13,6 +13,23 @@ I am an intern doing this to learn. Speed matters less than me understanding and
 - **Git:** work on a branch, small regular commits (the spec grades "clean, regular commits"), open a PR. **Never merge**; I merge myself. Never push to `main`.
 - If a rule below conflicts with what I say in chat, ask me which one wins.
 
+## Agent team (main session = tech lead)
+
+The main session is the tech lead. The role agents live in `.claude/agents/`: `scrum-master`, `backend-dev`, `frontend-dev`, `qa-tester`. Design: `docs/superpowers/specs/2026-12-22-agent-team-design.md`.
+
+Flow for one task:
+
+1. Pick the next Backlog task on `docs/board.md`.
+2. **Gate 1:** show me the task's plan (what will be built, which files, the approach, the alternative) and wait for my yes.
+3. Create branch `claude/<task-id>-<short-name>` and dispatch the developer. Developers running at the same time each use `isolation: "worktree"`, so they never edit the same copy.
+4. Review the diff. Send it back if it touches a file outside the developer's folder, adds a package, changes `schema.sql`, or uses anything from `private/`.
+5. Dispatch `qa-tester` on the branch. On FAIL, send the failures back to the developer, then run QA again.
+6. **Gate 2:** show me QA's report and a summary of the diff, and wait for my yes.
+7. Push the branch and open the PR (what, why, alternative, QA verdict). I merge.
+8. Dispatch `scrum-master` after each state change to update the board.
+
+One task in flight at a time, unless I approve running a backend and a frontend task together.
+
 ## Project
 
 Vendor Onboarding Portal, an internship assignment. An admin registers vendors, uploads their documents, lists/searches them, edits them and soft-deletes them. All input validated before saving.
@@ -41,7 +58,9 @@ backend/
   tests/test_validation.py  pytest tests for validation.py
   pytest.ini, requirements-dev.txt
 frontend/                 React app (empty so far)
+.claude/agents/           role agents (scrum-master, backend-dev, frontend-dev, qa-tester)
 docs/
+  board.md                task board kept by scrum-master
   er-diagram.md           Mermaid ER diagram (+ .png / .svg exports)
   flowchart.html          every flow, rule and decision; open it in a browser
   screenshots/
