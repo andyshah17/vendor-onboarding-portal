@@ -109,6 +109,12 @@ python -m pytest -v
 - Category and status matched case-insensitively, stored in official spelling.
 - Empty GST becomes `NULL`.
 - Updates are full-field only (no partial PATCH).
+- A GST certificate uploaded without a GST number is rejected (field error on `gst_certificate`), not stored.
+
+**API responses**
+- Every 422 has one shape: `{"errors": {field: message}}`, including FastAPI's own form errors, so the React form can show each message next to its field.
+- Duplicates (email, PAN, GST, also when held by a soft-deleted vendor) are 422 field errors, not 409. A race that hits a unique index gives the same field error.
+- Responses never include `file_path`, `is_deleted` or `deleted_at`.
 
 **Delete and files**
 - Soft delete sets `is_deleted = TRUE` and `deleted_at`. Every normal query filters `is_deleted = FALSE`.
@@ -145,7 +151,7 @@ No open questions right now. If a new one comes up, list it here instead of deci
 
 ## Status (2026-12-22)
 
-Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema. Schema loaded locally on MySQL 8.0 and tests pass.
-**Local database:** if it was created before 2026-12-22, it still needs `ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);` (keeps the data; `schema.sql` would wipe it).
-Not started: FastAPI app and routes, file handling, React frontend, Postman collection, README sections.
-Next proposed step: a framework-neutral file-handling module (MIME/size check, naming, save/delete), as its own PR.
+Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema, agent team (PR 7), file handling `app/files.py` (PR 8). Local database has the unique GST key (checked 2026-12-22).
+Done in the T3 PR: FastAPI app with `POST /vendors`, `config.py`/`db.py`, the Postman collection (create only).
+**MySQL setup:** the app logs in as `vendor_app` (rows only on `vendor_portal`, full rights on `vendor_portal_test`). Settings live in the git-ignored `backend/.env`; agents point `VENDOR_PORTAL_ENV_FILE` at it and never print it. Database tests run only against `vendor_portal_test` and are skipped if MySQL is unreachable.
+Not started: list/detail/document endpoints (T4), update and delete (T5), React frontend (T6), README sections and screenshots (T7). See `docs/board.md`.
