@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest'
+import { pickChoice, CATEGORIES } from './choices'
+import { countVendors, formatDate } from './format'
+
+describe('formatDate', () => {
+  it('shows the date only, readable', () => {
+    expect(formatDate('2026-12-22T10:30:15')).toBe('22 Dec 2026')
+  })
+
+  it('keeps the day for a late-night time (no time-zone shift)', () => {
+    expect(formatDate('2026-01-01T23:59:59')).toBe('1 Jan 2026')
+  })
+
+  it('shows unexpected text as it came', () => {
+    expect(formatDate('yesterday')).toBe('yesterday')
+    expect(formatDate(null)).toBe('')
+  })
+})
+
+describe('countVendors', () => {
+  it('uses the singular for one', () => {
+    expect(countVendors(1)).toBe('1 vendor')
+    expect(countVendors(0)).toBe('0 vendors')
+    expect(countVendors(37)).toBe('37 vendors')
+  })
+})
+
+describe('pickChoice', () => {
+  it('matches ignoring case and returns the official spelling', () => {
+    expect(pickChoice('it', CATEGORIES)).toBe('IT')
+    expect(pickChoice(' services ', CATEGORIES)).toBe('Services')
+  })
+
+  it('returns "" for an unknown or empty value', () => {
+    expect(pickChoice('Food', CATEGORIES)).toBe('')
+    expect(pickChoice('', CATEGORIES)).toBe('')
+  })
+})
