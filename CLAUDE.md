@@ -17,7 +17,7 @@ I am an intern doing this to learn. Speed matters less than me understanding and
 
 Vendor Onboarding Portal, an internship assignment. An admin registers vendors, uploads their documents, lists/searches them, edits them and soft-deletes them. All input validated before saving.
 
-- Spec: `Intern_Assignment_Vendor_Onboarding_Portal.pdf` (not in the repo; I have it).
+- Spec: `private/Intern_Assignment_Vendor_Onboarding_Portal.pdf`, on my machine only. `private/` is git-ignored because this repo is public: never commit the PDF or paste it in full into tracked files.
 - Timeline: 5 to 7 working days, started 2026-12-21.
 - Deliverables: this repo with regular commits, README (setup, stack, screenshots), ER diagram, Postman collection, a 5 to 10 min demo.
 - Bonus (only after the core works): CSV/Excel export, CSV bulk import with a failed-rows report, admin login, audit log.
@@ -27,7 +27,7 @@ Vendor Onboarding Portal, an internship assignment. An admin registers vendors, 
 | Layer | Choice | Notes |
 |-------|--------|-------|
 | Frontend | React | not started |
-| Backend | Python, **FastAPI** | FastAPI is pending mentor confirmation; keep core logic framework-neutral |
+| Backend | Python, **FastAPI** | approved by my mentor; keep core logic framework-neutral |
 | Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
 
 My machine is **Windows**. Give PowerShell/cmd commands, not only bash.
@@ -43,11 +43,13 @@ backend/
 frontend/                 React app (empty so far)
 docs/
   er-diagram.md           Mermaid ER diagram (+ .png / .svg exports)
+  flowchart.html          every flow, rule and decision; open it in a browser
   screenshots/
+private/                  local only, git-ignored (assignment PDF)
 README.md
 ```
 
-`schema.sql` is the source of truth. `docs/er-diagram.md` and `validation.py` are hand-synced with it: if you change the schema, update both and tell me.
+`schema.sql` is the source of truth. `docs/er-diagram.md`, `docs/flowchart.html` and `validation.py` are hand-synced with it: if you change the schema, update them and tell me.
 
 ## Commands
 
@@ -72,7 +74,8 @@ python -m pytest -v
 ## Decisions already made (do not change without asking)
 
 **Data rules**
-- Deleted vendors' email and PAN **still block** re-registration (plain `UNIQUE`, covers soft-deleted rows).
+- Deleted vendors' email, PAN and GST number **still block** re-registration (plain `UNIQUE`, covers soft-deleted rows).
+- GST number is unique but optional (`NULL` can repeat).
 - One file per document type per vendor: `UNIQUE(vendor_id, doc_type)`. Types: `PAN_CARD`, `GST_CERTIFICATE`, `CANCELLED_CHEQUE`.
 - Default status is `Active`.
 - No cross-check between the GSTIN and the PAN.
@@ -88,8 +91,9 @@ python -m pytest -v
 
 **Delete and files**
 - Soft delete sets `is_deleted = TRUE` and `deleted_at`. Every normal query filters `is_deleted = FALSE`.
-- Soft delete also **permanently** deletes the vendor's files and document rows (no restore). The confirm dialog shows a small disclaimer saying so.
-- Clearing the GST number deletes the GST certificate (file + row).
+- Soft delete **keeps** the vendor's files and document rows. The confirm dialog needs no "files will be deleted" warning.
+- Files are removed only by an edit: a replaced document loses its old file, and clearing the GST number deletes the GST certificate (file + row).
+- A deleted vendor's documents stay on disk but are not served.
 
 **List page**
 - 10 per page, newest first. Search by name or email; filter by category and status.
@@ -104,22 +108,23 @@ python -m pytest -v
 **Rules the backend must enforce (the DB cannot)**
 - Every vendor has a PAN card document.
 - GST number entered means GST certificate required.
-- File cleanup on replace, on GST cleared, and on vendor delete.
+- File cleanup on replace and on GST cleared (not on vendor delete).
 - Uniqueness check before insert for friendly errors (the DB index is the final guard).
 
-## Open questions for my mentor
+## Mentor's answers (2026-12-22)
 
-Don't decide these; flag them if the work touches them.
+1. **FastAPI** is approved as the backend.
+2. **GST number is unique.** No two vendors can share one, any number of vendors can leave it empty, and a deleted vendor's number stays blocked.
+3. **Category is required**, shown as a dropdown.
+4. **Deleting a vendor keeps its files.** Only the `is_deleted` flag (and `deleted_at`) change. Old files are removed only when an edit replaces them. This **differs from spec section 4**, which says to remove files when a vendor is deleted. The mentor's answer wins. Be ready to explain it in the demo.
+5. The repo can be **public**.
+6. Address and city lengths (255 and 100) are fine.
 
-1. Is FastAPI OK as the backend?
-2. Should the GST number be unique?
-3. Is category required? (Currently `NOT NULL`.)
-4. Is permanently deleting files on soft delete OK?
-5. Should the repo be public or private? (It is public right now.)
-6. Address and city lengths (spec gives none; using 255 and 100).
+No open questions right now. If a new one comes up, list it here instead of deciding it.
 
-## Status (2026-12-21)
+## Status (2026-12-22)
 
-Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram. Schema loaded locally on MySQL 8.0 and tests pass.
+Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, this file. Schema loaded locally on MySQL 8.0 and tests pass.
+**Next PR:** `schema.sql` and `docs/er-diagram.md` do not match the answers above yet. GST is not unique there, and their notes still describe deleting files on soft delete. Until that PR is merged, this file wins on those two points.
 Not started: FastAPI app and routes, file handling, React frontend, Postman collection, README sections.
-Next proposed step: a framework-neutral file-handling module (MIME/size check, naming, save/delete), as its own PR.
+After that: a framework-neutral file-handling module (MIME/size check, naming, save/delete), as its own PR.

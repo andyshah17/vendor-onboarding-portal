@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vendor portal flowchart</title>
+<meta name="claude:search" content="A system flowchart for a Vendor Onboarding Portal internship assignment: how an admin creates, lists, searches, views, updates and soft-deletes vendors, where client and server validation happen, how uploaded documents are checked, renamed, stored and cleaned up, and the MySQL tables behind it. Green and white page of hand-drawn flow diagrams, an entity-relationship diagram, a validation rules table and a list of open questions. Also known as a process map, swimlane-style flow, ER diagram or design review.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1a17);--ink:light-dark(#14211e,#e8efe9);--soft:light-dark(#4b5a56,#a9b8b2);--card:light-dark(#ffffff,#10241f);--line:light-dark(#d5ddd9,#2b423b);--band:light-dark(#f2f7ee,#0f221d);--green:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--coralInk:light-dark(#b8321e,#ff8f7d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px);font-weight:700}
+h2{font-size:clamp(24px,3.2vw,32px);font-weight:700}
+h3{font-size:19px;font-weight:600;margin-top:1.2em}
+p{margin:0 0 .8em;max-width:70ch}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em;background:var(--band);padding:1px 5px;border-radius:4px}
+html{scroll-padding-top:72px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--green);color:#fff;padding:36px 0 40px}
+header p{color:#dfeee6;font-size:17px}
+header .tag{display:inline-block;background:var(--lime);color:var(--green);font-weight:600;font-size:14px;padding:4px 10px;border-radius:999px;margin-bottom:14px}
+.panel{background:var(--card);color:var(--ink);border-radius:14px;padding:14px;margin-top:22px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;white-space:nowrap;padding:8px 0}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px;font-weight:500}
+nav a:hover,nav a:focus-visible{background:var(--band);outline:2px solid var(--green)}
+@media(max-width:900px){nav{position:static}}
+section{padding:44px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--band)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:14px 0 0;padding:0;list-style:none;font-size:14px}
+.legend li{display:flex;align-items:center;gap:7px}
+.sw{width:22px;height:14px;border-radius:4px;border:1.5px solid var(--green);display:inline-block}
+figure{margin:18px 0 0}
+figcaption{color:var(--soft);font-size:15px;margin-top:10px;max-width:80ch}
+.dia{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.dia svg{display:block;width:100%;height:auto}
+.grid2{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.notes{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.notes ul,.notes ol{margin:0;padding-left:20px}.notes li{margin-bottom:8px}
+.beyond{font-size:13px;font-weight:600;color:var(--green);background:var(--lime);border-radius:4px;padding:1px 6px;white-space:nowrap}
+:root[data-theme=dark] .beyond{color:#0b1a17}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:start;vertical-align:top}
+th{background:var(--green);color:#fff;font-weight:600}
+.q{counter-reset:q;list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.q li{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--coral);border-radius:10px;padding:14px 16px}
+.q b{display:block;margin-bottom:4px}#qlist li{border-left-color:#1f8a5b}
+.q .rec{color:var(--soft);font-size:15px}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.steps .n{background:var(--green);color:#fff;border-radius:999px;width:30px;height:30px;display:grid;place-items:center;font-weight:700}
+.steps .bonus .n{background:var(--soft)}
+.small{font-size:14px;color:var(--soft)}
+/* diagram classes */
+.n-client .b{fill:#e6f5c8;stroke:#00463c}.n-client text{fill:#0d2b25}
+.n-server .b{fill:#00463c;stroke:#00463c}.n-server text{fill:#fff}
+.n-db .b{fill:#dbe7ff;stroke:#2b4f8f}.n-db text{fill:#10203f}
+.n-disk .b{fill:#f6e6c6;stroke:#8a6420}.n-disk text{fill:#3a2a08}
+.n-dec .b{fill:var(--card);stroke:var(--ink)}.n-dec text{fill:var(--ink)}
+.n-bad .b{fill:#ff6f59;stroke:#c2412c}.n-bad text{fill:#2b0b05}
+.n-ok .b{fill:var(--card);stroke:#1f8a5b;stroke-width:3}.n-ok text{fill:var(--ink);font-weight:600}
+.n-neutral .b{fill:var(--card);stroke:var(--soft);stroke-dasharray:5 4}.n-neutral text{fill:var(--soft)}
+.b{stroke-width:1.6}
+svg text{font:13px Inter,system-ui,sans-serif}
+.e{fill:none;stroke:var(--ink);stroke-width:1.6;opacity:.75}
+.e.bad{stroke:#e0533c;opacity:1}
+.e.dash{stroke-dasharray:6 5}
+.el rect{fill:var(--card)}.el text{fill:var(--ink);font-size:12px;font-weight:600}
+.el.bad text{fill:var(--coralInk)}
+.ah{fill:var(--ink)}.ahb{fill:#e0533c}
+.er-h{fill:#00463c}.er-ht{fill:#fff;font-weight:700!important;font-size:14px!important}
+.er-b{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.er-r{stroke:var(--line)}
+.er-t{fill:var(--ink)}.er-s{fill:var(--soft)}.er-k{fill:var(--coralInk);font-weight:700!important}
+.er-l{fill:none;stroke:var(--ink);stroke-width:1.6}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<header>
+  <div class="wrap">
+    <span class="tag">Updated 2026-12-22 with the mentor's answers</span>
+    <h1>Vendor Onboarding Portal: how every request flows</h1>
+    <p>The admin works in the browser, which does quick checks. The server sanitizes and re-checks everything, because the browser can be bypassed. MySQL holds vendors and their documents. The files themselves live in a folder on disk and only their paths go in the database. Stack: React frontend, FastAPI (Python) backend, MySQL database.</p>
+    <div class="panel">
+      <div class="scroll"><div style="min-width:680px"><svg id="d-over" role="img" aria-label="System overview: admin uses browser pages, which send requests to the API server; the server talks to MySQL with parameterised SQL and passes uploads to a file handler that writes renamed files to a disk folder; MySQL stores only the file path."></svg></div></div>
+      <ul class="legend" id="legend"></ul>
+    </div>
+  </div>
+</header>
+
+<nav aria-label="Sections"><div class="wrap scroll">
+  <a href="#create">Create</a><a href="#read">List and detail</a><a href="#update">Update</a><a href="#delete">Delete</a><a href="#files">File lifecycle</a><a href="#database">Database</a><a href="#validation">Validation rules</a><a href="#questions">Decisions</a><a href="#hesitations">Hesitations</a><a href="#order">Build order</a>
+</div></nav>
+
+<section id="create"><div class="wrap">
+  <h2>Create: nothing is saved until every check passes</h2>
+  <div class="grid2">
+    <figure>
+      <div class="dia scroll"><div style="min-width:600px"><svg id="d-create" role="img" aria-label="Create vendor flow: client checks, send, sanitize, server field checks, GST certificate rule, duplicate email, PAN and GST check, file checks, then a transaction that inserts the vendor, saves renamed files, inserts document rows and commits, or rolls back and deletes the saved files."></svg></div></div>
+      <figcaption>Every red box returns the admin to the form with the error next to the field it belongs to. Only after all checks pass does anything touch MySQL or the disk.</figcaption>
+    </figure>
+    <div class="notes">
+      <h3 style="margin-top:0">Why it is in this order</h3>
+      <ul>
+        <li><b>Sanitize before validate.</b> Trimming and uppercasing first means <code>" abcde1234f "</code> is checked as <code>ABCDE1234F</code>, and a name made only of HTML tags is caught as empty.</li>
+        <li><b>GST rule lives on the server too.</b> If a GST number is entered, the GST certificate is required. The browser shows this early, but the server decides.</li>
+        <li><b>The duplicate check is a courtesy, the database is the guard.</b> Two admins could submit the same email at the same moment and both pass the lookup. A UNIQUE index on email, PAN and GST number stops the second one; the server turns that database error into the same 409 message.</li>
+        <li><b>The vendor row is inserted before files are saved.</b> File names need the vendor's id (<code>vendorId_docType_time.pdf</code>), and the id only exists after the insert. So the insert happens inside a transaction that is not committed yet.</li>
+        <li><b>Cleanup if anything fails after a file is saved.</b> The transaction is rolled back and the files written in this request are deleted, so no orphan files are left.</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<section id="read"><div class="wrap">
+  <h2>List and detail: only live vendors are ever shown</h2>
+  <figure>
+    <div class="dia scroll"><div style="min-width:720px"><svg id="d-read" role="img" aria-label="Read flows: the list request has its parameters checked then runs a paginated SQL query on vendors that are not deleted; the detail page loads one live vendor and its documents; view or download goes through the server, which checks the document belongs to a live vendor before streaming the file."></svg></div></div>
+    <figcaption>Search matches name or email, filters match category and status, and every query includes <code>is_deleted = 0</code>. User input only ever reaches SQL as a <code>?</code> parameter, never pasted into the query. Unknown filter values fall back to "all" and a bad page number falls back to page 1.</figcaption>
+  </figure>
+  <div class="notes" style="margin-top:18px">
+    <b>Files are served by document id, not by a public folder link.</b> <span class="beyond">beyond spec</span>
+    <p style="margin:.4em 0 0">The spec only says admins must be able to view and download each document. Serving them through the server means a deleted vendor's documents cannot be opened by guessing a path, and a crafted path like <code>../../secret</code> can never reach the disk.</p>
+  </div>
+</div></section>
+
+<section id="update"><div class="wrap">
+  <h2>Update: the GST rule is checked against the vendor after the edit</h2>
+  <div class="grid2">
+    <figure>
+      <div class="dia scroll"><div style="min-width:600px"><svg id="d-update" role="img" aria-label="Update flow: client checks, send, vendor must exist, sanitize and validate, duplicate check that ignores this vendor's own record, GST rule against the vendor after the edit counting a certificate already on file, file checks, transaction that updates fields and saves new files and document rows, commit, then delete the old replaced files."></svg></div></div>
+      <figcaption>The old file is deleted only after the commit. If the old file were deleted first and the commit then failed, the vendor would point to a file that no longer exists.</figcaption>
+    </figure>
+    <div class="notes">
+      <h3 style="margin-top:0">What is different from create</h3>
+      <ul>
+        <li><b>The duplicate check skips this vendor.</b> Saving a vendor without changing their email must not report "email already used".</li>
+        <li><b>GST on update has four cases.</b> A GST number added now needs a certificate uploaded now. A GST number already on file is fine if a certificate is already on file. Removing a GST certificate while the number stays must be refused. Clearing the GST number deletes the GST certificate (decision 3).</li>
+        <li><b>Replace versus add.</b> Replace swaps the path on the existing document row. Add creates a row for a type the vendor did not have yet, such as a cancelled cheque added later.</li>
+        <li><b>New files are saved with new names</b> (the timestamp differs), so the old file is still there if the transaction rolls back.</li>
+        <li><b>If deleting the old file fails after commit</b>, the update still succeeded. The server logs the leftover path so it can be cleaned up. See hesitation 3.</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<section id="delete"><div class="wrap">
+  <h2>Soft delete: the row stays, the vendor disappears</h2>
+  <figure>
+    <div class="dia scroll"><div style="min-width:720px"><svg id="d-delete" role="img" aria-label="Soft delete flow: click delete, confirm in an in-page dialog or cancel, send request, check the vendor exists and is not already deleted, set is_deleted and deleted_at, keep the vendor's files and document rows, and the vendor is hidden from list, search and detail."></svg></div></div>
+    <figcaption>The confirmation dialog is built into the page, not the browser's <code>confirm()</code> popup, so it can show the vendor's name and match the design. Files and document rows are kept (mentor's decision, 2026-12-22), so there is no "permanently deletes documents" warning. The spec, section 4, says to remove the files when a vendor is deleted; the mentor's answer overrides it. The kept files are not orphans, because their rows still point at them, but the server refuses to serve them while the vendor is deleted. Deleting a vendor that is already deleted returns 404 rather than deleting twice.</figcaption>
+  </figure>
+</div></section>
+
+<section id="files"><div class="wrap">
+  <h2>File lifecycle: checked by its real bytes, removed when it is replaced</h2>
+  <figure>
+    <div class="dia scroll"><div style="min-width:720px"><svg id="d-files" role="img" aria-label="File lifecycle: picked in browser, received by server, size check, magic byte type check, rename, save to the uploads folder, document row saved or file deleted, live for view and download, then deleted from disk when an edit replaces it or clears the GST number. Deleting the vendor keeps the file."></svg></div></div>
+    <figcaption>"Real type" means reading the first bytes of the file: PDF starts with <code>%PDF</code>, JPEG with <code>FF D8 FF</code>, PNG with <code>89 50 4E 47</code>. The file name extension and the type the browser claims are not trusted, as the spec asks.</figcaption>
+  </figure>
+</div></section>
+
+<section id="database"><div class="wrap">
+  <h2>Database: one vendor has many documents</h2>
+  <figure>
+    <div class="dia scroll"><div style="min-width:720px"><svg id="d-er" role="img" aria-label="Entity relationship diagram: vendors table with id, name, email unique, phone, pan_number unique, gst_number unique, category, address, city, pincode, status, is_deleted, deleted_at, created_at, updated_at; documents table with id, vendor_id foreign key, doc_type, file_path unique, uploaded_at; one vendor to many documents."></svg></div></div>
+    <figcaption><code>backend/schema.sql</code> is the source of truth; if this drawing disagrees with it, the schema wins. <code>is_deleted</code> and <code>deleted_at</code> support soft delete. The address (255) and city (100) lengths are not in the spec; the mentor approved them.</figcaption>
+  </figure>
+</div></section>
+
+<section id="validation"><div class="wrap">
+  <h2>Validation rules: the browser checks for speed, the server checks for real</h2>
+  <p>Every rule below runs on the server. The browser runs the same format rules so the admin sees errors before sending, but it cannot check uniqueness or a file's real bytes.</p>
+  <div class="scroll" style="margin-top:14px">
+  <table class="stack">
+    <thead><tr><th>Field</th><th>Rule (after sanitizing)</th><th>Browser</th><th>Server</th></tr></thead>
+    <tbody id="vrows"></tbody>
+  </table>
+  </div>
+  <p class="small" style="margin-top:10px">Sanitizing for every text field: trim spaces and strip HTML tags. PAN and GST are also uppercased. Values are still escaped when shown on a page, since stripping tags alone is not full protection.</p>
+</div></section>
+
+<section id="questions"><div class="wrap">
+  <h2>Decisions</h2>
+  <p>The answers to the open questions, as they now apply to the flows and rules on this page.</p>
+  <ol class="q" id="qlist"></ol>
+</div></section>
+
+<section id="hesitations"><div class="wrap">
+  <h2>Hesitations and where I could be wrong</h2>
+  <ol class="q" id="hlist"></ol>
+</div></section>
+
+<section id="order"><div class="wrap">
+  <h2>Suggested build order: core first, bonus only at the end</h2>
+  <p>See the Status section of CLAUDE.md for what is done so far.</p>
+  <ol class="steps" id="olist"></ol>
+</div></section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const port=(n,p)=>p==='t'?[n.x,n.y-n.h/2]:p==='b'?[n.x,n.y+n.h/2]:p==='l'?[n.x-n.w/2,n.y]:[n.x+n.w/2,n.y];
+
+function txt(x,y,label,cls){
+  const lines=label.split('\n');const lh=16;const y0=y-(lines.length-1)*lh/2+4.5;
+  return '<text text-anchor="middle"'+(cls?' class="'+cls+'"':'')+'>'+lines.map((l,i)=>'<tspan x="'+x+'" y="'+(y0+i*lh)+'">'+esc(l)+'</tspan>').join('')+'</text>';
+}
+
+function render(id,W,H,nodes,edges){
+  const svg=document.getElementById(id);
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  const N={};
+  nodes.forEach(r=>{N[r[0]]={kind:r[1],x:r[2],y:r[3],w:r[4],h:r[5],label:r[6]}});
+  let out='<defs><marker id="'+id+'-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0,0L10,5L0,10z"/></marker><marker id="'+id+'-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ahb" d="M0,0L10,5L0,10z"/></marker></defs>';
+  let labs='';
+  edges.forEach(e=>{
+    const A=N[e.a],B=N[e.b];
+    const vert=Math.abs(A.x-B.x)<5,hor=Math.abs(A.y-B.y)<5;
+    const f=e.f||(vert?(B.y>A.y?'b':'t'):hor?(B.x>A.x?'r':'l'):(B.x>A.x?'r':'l'));
+    const t=e.t||(vert?(B.y>A.y?'t':'b'):hor?(B.x>A.x?'l':'r'):(B.y>A.y?'t':'b'));
+    const p0=port(A,f),p1=port(B,t);
+    let pts=[p0].concat(e.p||[],[p1]);
+    if(!e.p&&p0[0]!==p1[0]&&p0[1]!==p1[1]){
+      if(f==='l'||f==='r'){
+        if(t==='t'||t==='b')pts=[p0,[p1[0],p0[1]],p1];
+        else{const mx=(p0[0]+p1[0])/2;pts=[p0,[mx,p0[1]],[mx,p1[1]],p1];}
+      }else{
+        if(t==='l'||t==='r')pts=[p0,[p0[0],p1[1]],p1];
+        else{const my=(p0[1]+p1[1])/2;pts=[p0,[p0[0],my],[p1[0],my],p1];}
+      }
+    }
+    const cls='e'+(e.bad?' bad':'')+(e.dash?' dash':'');
+    out+='<polyline class="'+cls+'" points="'+pts.map(p=>p.join(',')).join(' ')+'" marker-end="url(#'+id+(e.bad?'-b':'-a')+')"/>';
+    if(e.l){
+      const q0=pts[0],q1=pts[1];
+      let lx,ly;
+      if(e.lx!==undefined){lx=e.lx;ly=e.ly;}
+      else if(Math.abs(q0[0]-q1[0])<1){lx=q0[0]-8;ly=(q0[1]+q1[1])/2;}
+      else{lx=(q0[0]+q1[0])/2;ly=q0[1]-11;}
+      const w=e.l.length*7+10;
+      const vertical=e.lx===undefined&&Math.abs(q0[0]-q1[0])<1;
+      const cx=vertical?lx-w/2:lx;
+      labs+='<g class="el'+(e.bad?' bad':'')+'"><rect x="'+(cx-w/2)+'" y="'+(ly-9)+'" width="'+w+'" height="18" rx="4"/><text x="'+cx+'" y="'+(ly+4)+'" text-anchor="middle">'+esc(e.l)+'</text></g>';
+    }
+  });
+  let ns='';
+  Object.values(N).forEach(n=>{
+    let shape;
+    if(n.kind==='dec'){
+      shape='<polygon class="b" points="'+[[n.x,n.y-n.h/2],[n.x+n.w/2,n.y],[n.x,n.y+n.h/2],[n.x-n.w/2,n.y]].map(p=>p.join(',')).join(' ')+'"/>';
+    }else{
+      const rx=n.kind==='ok'?n.h/2:8;
+      shape='<rect class="b" x="'+(n.x-n.w/2)+'" y="'+(n.y-n.h/2)+'" width="'+n.w+'" height="'+n.h+'" rx="'+rx+'"/>';
+    }
+    ns+='<g class="n-'+n.kind+'">'+shape+txt(n.x,n.y,n.label)+'</g>';
+  });
+  svg.innerHTML=out+ns+labs;
+}
+
+/* Overview */
+render('d-over',1060,300,[
+ ['a','client',95,110,150,60,'Admin in\na browser'],
+ ['ui','client',310,110,190,76,'Pages: form, list,\ndetail, with\nquick checks'],
+ ['api','server',580,110,210,76,'API server: sanitize,\nvalidate, rules,\nduplicate checks'],
+ ['fh','server',580,250,210,60,'File handler: real\ntype, 2 MB, rename'],
+ ['db','db',890,110,200,60,'MySQL: vendors\nand documents'],
+ ['dk','disk',890,250,200,60,'uploads/ folder\non disk']
+],[
+ {a:'a',b:'ui',l:'uses'},
+ {a:'ui',b:'api',l:'requests'},
+ {a:'api',b:'db',l:'SQL, ? params'},
+ {a:'api',b:'fh',l:'files'},
+ {a:'fh',b:'dk',l:'writes file'},
+ {a:'db',b:'dk',l:'path only',dash:true}
+]);
+
+/* Create */
+render('d-create',840,1270,[
+ ['s','client',230,40,240,52,'Admin fills the form\nand picks the files'],
+ ['cv','dec',230,135,210,80,'Browser checks\npass?'],
+ ['cvx','bad',725,135,200,52,'Field errors shown,\nnothing sent'],
+ ['send','client',230,235,240,52,'Send fields + files\n(multipart form)'],
+ ['san','server',230,325,270,60,'Sanitize: trim, strip HTML,\nuppercase PAN and GST'],
+ ['sv','dec',230,425,210,80,'Fields valid?\n(server rules)'],
+ ['svx','bad',725,425,200,52,'400: errors shown\nnext to fields'],
+ ['gst','dec',230,530,210,80,'GST number\nentered?'],
+ ['gc','dec',480,530,200,80,'GST certificate\nattached?'],
+ ['gcx','bad',725,530,200,52,'400: GST certificate\nis required'],
+ ['dup','dec',230,645,210,80,'Email, PAN or GST\nalready used?'],
+ ['dupx','bad',725,645,200,52,'409: duplicate\nemail, PAN or GST'],
+ ['fc','dec',230,760,230,96,'Files OK? real type,\nunder 2 MB,\nPAN card present'],
+ ['fcx','bad',725,760,200,52,'400: error shown\nfor that document'],
+ ['tx','db',230,865,280,52,'Begin transaction,\nINSERT vendor, get new id'],
+ ['save','disk',230,950,280,52,'Save files renamed\nvendorId_docType_time.ext'],
+ ['dr','db',230,1035,280,52,'INSERT document rows\n(file path only)'],
+ ['ok','dec',230,1130,210,80,'Every step\nsucceeded?'],
+ ['okx','bad',725,1130,200,66,'ROLLBACK, delete the\nfiles saved above,\n500: try again'],
+ ['done','ok',230,1225,260,50,'COMMIT, 201,\nopen the detail page']
+],[
+ {a:'s',b:'cv'},
+ {a:'cv',b:'cvx',l:'No',bad:true},
+ {a:'cv',b:'send',l:'Yes'},
+ {a:'send',b:'san'},
+ {a:'san',b:'sv'},
+ {a:'sv',b:'svx',l:'No',bad:true},
+ {a:'sv',b:'gst',l:'Yes'},
+ {a:'gst',b:'gc',l:'Yes'},
+ {a:'gc',b:'gcx',l:'No',bad:true},
+ {a:'gc',b:'dup',f:'b',t:'t',p:[[480,588],[230,588]],l:'Yes'},
+ {a:'gst',b:'dup',l:'No',lx:205,ly:582},
+ {a:'dup',b:'dupx',l:'Yes',bad:true},
+ {a:'dup',b:'fc',l:'No'},
+ {a:'fc',b:'fcx',l:'No',bad:true},
+ {a:'fc',b:'tx',l:'Yes'},
+ {a:'tx',b:'save'},
+ {a:'save',b:'dr'},
+ {a:'dr',b:'ok'},
+ {a:'ok',b:'okx',l:'No',bad:true},
+ {a:'ok',b:'done',l:'Yes'}
+]);
+
+/* Read */
+render('d-read',1040,390,[
+ ['l1','client',110,70,190,60,'Open vendor list:\npage, search, filters'],
+ ['l2','server',345,70,210,70,'Check params: page 1+,\ncategory and status\nfrom allowed lists'],
+ ['l3','db',610,70,250,84,'SELECT WHERE\nis_deleted = 0, name or\nemail LIKE ?, filters,\n10 per page + count'],
+ ['l4','client',895,70,200,60,'Table + page links'],
+ ['d1','client',110,215,190,60,'Click a vendor\nin the list'],
+ ['d2','dec',345,215,210,80,'Vendor exists and\nnot deleted?'],
+ ['d3','db',610,215,250,52,'Load its documents'],
+ ['d4','client',895,215,200,60,'Detail page: all\nfields + documents'],
+ ['d2x','bad',345,335,190,52,'404 page'],
+ ['v1','client',895,335,200,60,'View or download\na document'],
+ ['v2','server',610,335,260,70,"Check the document's vendor\nis live, then stream the file\n(inline view or download)"]
+],[
+ {a:'l1',b:'l2'},{a:'l2',b:'l3'},{a:'l3',b:'l4'},
+ {a:'d1',b:'d2'},{a:'d2',b:'d3',l:'Yes'},{a:'d3',b:'d4'},
+ {a:'d2',b:'d2x',l:'No',bad:true},
+ {a:'d4',b:'v1'},{a:'v1',b:'v2'}
+]);
+
+/* Update */
+render('d-update',840,1470,[
+ ['u1','client',230,40,240,52,'Open edit form\n(prefilled)'],
+ ['u2','dec',230,135,210,80,'Browser checks\npass?'],
+ ['u2x','bad',725,135,200,52,'Field errors shown,\nnothing sent'],
+ ['u3','client',230,235,260,52,'Send changes + any new\nor replacement files'],
+ ['u4','dec',230,335,210,80,'Vendor exists and\nnot deleted?'],
+ ['u4x','bad',725,335,200,52,'404: vendor\nnot found'],
+ ['u5','dec',230,440,220,84,'Sanitize, then\nfields valid?'],
+ ['u5x','bad',725,440,200,52,'400: errors shown\nnext to fields'],
+ ['u6','dec',230,550,250,84,'Email, PAN or GST used\nby another vendor?'],
+ ['u6x','bad',725,550,200,52,'409: duplicate\nemail, PAN or GST'],
+ ['u7','dec',230,665,220,84,'GST number present\nafter this edit?'],
+ ['u7b','dec',480,665,220,84,'GST certificate: new\nupload or on file?'],
+ ['u7x','bad',725,665,180,52,'400: GST certificate\nis required'],
+ ['u8','dec',230,785,220,84,'New files OK?\n(real type, 2 MB)'],
+ ['u8x','bad',725,785,200,52,'400: error shown\nfor that document'],
+ ['u9','db',230,885,290,52,'Begin transaction,\nUPDATE vendor fields'],
+ ['u10','disk',230,970,290,52,'Save new files\n(new names, old files kept)'],
+ ['u11','db',230,1060,290,66,'Replace: UPDATE row path\nAdd: INSERT new row'],
+ ['u12','dec',230,1160,210,80,'Every step\nsucceeded?'],
+ ['u12x','bad',725,1160,200,66,'ROLLBACK, delete the\nNEW files only,\n500: old files safe'],
+ ['u13','server',230,1255,290,46,'COMMIT'],
+ ['u14','disk',230,1340,290,52,'Delete OLD files (replaced,\nor GST cert if GST removed)'],
+ ['u15','ok',230,1425,260,50,'200, open the detail page']
+],[
+ {a:'u1',b:'u2'},
+ {a:'u2',b:'u2x',l:'No',bad:true},
+ {a:'u2',b:'u3',l:'Yes'},
+ {a:'u3',b:'u4'},
+ {a:'u4',b:'u4x',l:'No',bad:true},
+ {a:'u4',b:'u5',l:'Yes'},
+ {a:'u5',b:'u5x',l:'No',bad:true},
+ {a:'u5',b:'u6',l:'Yes'},
+ {a:'u6',b:'u6x',l:'Yes',bad:true},
+ {a:'u6',b:'u7',l:'No'},
+ {a:'u7',b:'u7b',l:'Yes'},
+ {a:'u7b',b:'u7x',l:'No',bad:true},
+ {a:'u7b',b:'u8',f:'b',t:'t',p:[[480,724],[230,724]],l:'Yes'},
+ {a:'u7',b:'u8',l:'No',lx:205,ly:718},
+ {a:'u8',b:'u8x',l:'No',bad:true},
+ {a:'u8',b:'u9',l:'Yes'},
+ {a:'u9',b:'u10'},{a:'u10',b:'u11'},{a:'u11',b:'u12'},
+ {a:'u12',b:'u12x',l:'No',bad:true},
+ {a:'u12',b:'u13',l:'Yes'},
+ {a:'u13',b:'u14'},{a:'u14',b:'u15'}
+]);
+
+/* Delete */
+render('d-delete',1080,300,[
+ ['x1','client',95,120,170,52,'Click Delete'],
+ ['x2','dec',300,120,190,84,'Confirmed?\n(dialog names\nthe vendor)'],
+ ['x2n','neutral',300,30,220,40,'Cancelled, nothing sent'],
+ ['x3','client',515,120,180,52,'Send delete request'],
+ ['x4','dec',735,120,210,80,'Vendor exists and\nnot deleted?'],
+ ['x4x','bad',990,120,140,52,'404'],
+ ['x5','db',735,250,250,66,'UPDATE vendors SET\nis_deleted = 1,\ndeleted_at = now'],
+ ['x6','disk',450,250,240,52,'Files + document rows\nare kept, not touched'],
+ ['x7','ok',170,250,240,52,'Hidden from list,\nsearch and detail']
+],[
+ {a:'x1',b:'x2'},
+ {a:'x2',b:'x2n',l:'No',f:'t',t:'b'},
+ {a:'x2',b:'x3',l:'Yes'},
+ {a:'x3',b:'x4'},
+ {a:'x4',b:'x4x',l:'No',bad:true},
+ {a:'x4',b:'x5',l:'Yes'},
+ {a:'x5',b:'x6'},{a:'x6',b:'x7'}
+]);
+
+/* Files */
+render('d-files',1090,480,[
+ ['f1','client',110,70,195,60,'Picked in browser\n(quick type + size hint)'],
+ ['f2','server',330,70,190,60,'Received by server\n(temporary)'],
+ ['f3','dec',550,70,190,80,'Size 2 MB\nor less?'],
+ ['f4','dec',775,70,200,84,'First bytes say\nPDF, JPEG or PNG?'],
+ ['f5','server',1000,70,150,60,'Rename:\nvendorId_type_time'],
+ ['fx','bad',662,190,250,52,'Rejected, 400,\ntemporary file discarded'],
+ ['f6','disk',1000,320,170,60,'Saved in the\nuploads/ folder'],
+ ['f7','dec',770,320,210,84,'Document row\nsaved in MySQL?'],
+ ['f7x','bad',770,435,250,52,'Delete the saved file\n(no orphan left)'],
+ ['f8','client',550,320,170,60,'Live: view or\ndownload'],
+ ['f9','neutral',330,320,190,60,'Later: replaced, or\nGST number cleared'],
+ ['f10','ok',110,320,190,60,'Old file deleted\nfrom disk']
+],[
+ {a:'f1',b:'f2'},{a:'f2',b:'f3'},
+ {a:'f3',b:'f4',l:'Yes'},
+ {a:'f3',b:'fx',f:'b',t:'t',l:'No',bad:true},
+ {a:'f4',b:'fx',f:'b',t:'t',l:'No',bad:true},
+ {a:'f4',b:'f5',l:'Yes'},
+ {a:'f5',b:'f6'},
+ {a:'f6',b:'f7'},
+ {a:'f7',b:'f7x',l:'No',bad:true},
+ {a:'f7',b:'f8',l:'Yes'},
+ {a:'f8',b:'f9'},{a:'f9',b:'f10'}
+]);
+
+/* ER diagram */
+{
+  const svg=document.getElementById('d-er');
+  const W=1070,H=480;svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  const tables=[
+    {name:'vendors',x:30,y:20,w:430,rows:[
+      ['id','INT UNSIGNED, auto','PK'],['name','VARCHAR(100)',''],['email','VARCHAR(254)','UNIQUE'],['phone','CHAR(10)',''],['pan_number','CHAR(10)','UNIQUE'],['gst_number','CHAR(15), can be empty','UNIQUE'],['category','ENUM(4 categories)',''],['address','VARCHAR(255)',''],['city','VARCHAR(100)',''],['pincode','CHAR(6)',''],['status','ENUM(Active, Inactive)',''],['is_deleted','TINYINT(1), default 0',''],['deleted_at','DATETIME, can be empty',''],['created_at','DATETIME, set by system',''],['updated_at','DATETIME, set on change','']]},
+    {name:'documents',x:610,y:20,w:430,rows:[
+      ['id','INT UNSIGNED, auto','PK'],['vendor_id','INT UNSIGNED','FK'],['doc_type','ENUM(3 document types)',''],['file_path','VARCHAR(255)','UNIQUE'],['uploaded_at','DATETIME, set by system','']]}
+  ];
+  const RH=26,HH=36;let o='';
+  tables.forEach(t=>{
+    const h=HH+t.rows.length*RH;
+    o+='<rect class="er-b" x="'+t.x+'" y="'+t.y+'" width="'+t.w+'" height="'+h+'" rx="8"/>';
+    o+='<path class="er-h" d="M'+t.x+','+(t.y+8)+'a8,8 0 0 1 8,-8h'+(t.w-16)+'a8,8 0 0 1 8,8v'+(HH-8)+'h-'+t.w+'z"/>';
+    o+='<text class="er-ht" x="'+(t.x+12)+'" y="'+(t.y+23)+'">'+esc(t.name)+'</text>';
+    t.rows.forEach((r,i)=>{
+      const y=t.y+HH+i*RH;
+      if(i>0)o+='<line class="er-r" x1="'+t.x+'" x2="'+(t.x+t.w)+'" y1="'+y+'" y2="'+y+'"/>';
+      o+='<text class="er-t" x="'+(t.x+12)+'" y="'+(y+17)+'">'+esc(r[0])+'</text>';
+      o+='<text class="er-s" x="'+(t.x+130)+'" y="'+(y+17)+'">'+esc(r[1])+'</text>';
+      if(r[2])o+='<text class="er-k" x="'+(t.x+t.w-12)+'" y="'+(y+17)+'" text-anchor="end">'+esc(r[2])+'</text>';
+    });
+  });
+  const y1=20+HH+13,y2=20+HH+RH+13;
+  o+='<polyline class="er-l" points="460,'+y1+' 535,'+y1+' 535,'+y2+' 610,'+y2+'"/>';
+  o+='<line class="er-l" x1="474" x2="474" y1="'+(y1-8)+'" y2="'+(y1+8)+'"/>';
+  o+='<line class="er-l" x1="592" y1="'+y2+'" x2="610" y2="'+(y2-9)+'"/><line class="er-l" x1="592" y1="'+y2+'" x2="610" y2="'+(y2+9)+'"/><line class="er-l" x1="588" x2="588" y1="'+(y2-8)+'" y2="'+(y2+8)+'"/>';
+  o+='<text class="er-t" x="480" y="'+(y1-8)+'" style="font-weight:700">1</text>';
+  o+='<text class="er-t" x="540" y="'+(y2+22)+'" style="font-weight:700">many</text>';
+  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+28)+'">Rule: UNIQUE (vendor_id, doc_type),</text>';
+  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+46)+'">one file per document type (decision 4).</text>';
+  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+76)+'">Deleting a vendor never DELETEs the vendors row;</text>';
+  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+94)+'">it sets is_deleted = 1 and keeps its documents.</text>';
+  svg.innerHTML=o;
+}
+
+/* Legend */
+const leg=[['#e6f5c8','#00463c','Browser'],['#00463c','#00463c','Server'],['#dbe7ff','#2b4f8f','MySQL'],['#f6e6c6','#8a6420','Disk folder'],['transparent','currentColor','Decision'],['#ff6f59','#c2412c','Rejected or error'],['transparent','#1f8a5b','Finished']];
+document.getElementById('legend').innerHTML=leg.map(l=>'<li><span class="sw" style="background:'+l[0]+';border-color:'+l[1]+'"></span>'+esc(l[2])+'</li>').join('');
+
+/* Validation table */
+const V=[
+ ['Vendor name','Required, 3 to 100 characters','Yes','Re-checked'],
+ ['Email','Required, valid format, unique. The database compares without case, so A@x.com and a@x.com count as the same','Format','Unique check'],
+ ['Phone','Required. Spaces and a leading +91 are removed, then exactly 10 digits, starting with 6, 7, 8 or 9','Yes','Re-checked'],
+ ['PAN','Required, ABCDE1234F pattern: 5 letters, 4 digits, 1 letter. Unique','Format','Unique check'],
+ ['GST number','Optional. If given, 15-character GSTIN pattern, unique, and the GST certificate becomes required','Format + certificate prompt','Unique check, plus the certificate rule on create and update'],
+ ['Category','Required, one of IT, Logistics, Manufacturing, Services','Dropdown','Checked against the list, since a dropdown can be tampered with'],
+ ['Address, City','Required, not empty after trimming and stripping tags','Yes','Re-checked'],
+ ['Pincode','Required, exactly 6 digits, cannot start with 0','Yes','Re-checked'],
+ ['Status','Active or Inactive, Active by default','Dropdown','Checked against the list'],
+ ['Created / updated at','Never accepted from the form','','Set by the database'],
+ ['PAN card file','Required on create','Prompt','Required'],
+ ['GST certificate file','Required only when a GST number is present','Prompt','Required when needed'],
+ ['Cancelled cheque file','Optional','',''],
+ ['Every file','PDF, JPG or PNG; 2 MB or less','Extension and size hint','Real type from first bytes, real size']
+];
+document.getElementById('vrows').innerHTML=V.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('');
+
+/* Questions */
+const Q=[
+ ['1. Deleted vendors still block their email, PAN and GST number','Plain MySQL UNIQUE indexes, which also cover deleted rows. A new vendor with the same email, PAN or GST number as a deleted one gets the 409 duplicate error.'],
+ ['2. Deleting a vendor keeps their files','Only is_deleted and deleted_at change. Files are removed only by an edit: when a document is replaced, or the GST number is cleared. This is the mentor\'s decision and it overrides section 4 of the spec.'],
+ ['3. Removing the GST number removes the GST certificate','On update, if the GST number is cleared, the certificate file and its row are deleted after the commit.'],
+ ['4. One file per document type','Kept simple: UNIQUE (vendor_id, doc_type). Uploading the same type again means replace.'],
+ ['5. Phone: spaces and +91 removed, then exactly 10 digits','Spaces and a leading +91 are stripped, so "+91 98765 43210" is saved as 9876543210. Anything that is then not exactly 10 digits starting with 6 to 9 is rejected.'],
+ ['6. Pincode cannot start with 0','Pattern: first digit 1 to 9, then 5 more digits.'],
+ ['7. No GSTIN and PAN cross-check','Not in the spec, not added.'],
+ ['8. 10 vendors per page, newest first','Sorted by created_at, newest first.'],
+ ['9. New vendors default to Active','The form starts on Active; the admin can change it.'],
+ ['10. MySQL, React frontend, FastAPI backend','The mentor approved FastAPI.'],
+ ['11. GST number is unique','No two vendors can share a GST number. It stays optional: any number of vendors can leave it empty.']
+];
+document.getElementById('qlist').innerHTML=Q.map(q=>'<li><b>'+esc(q[0])+'</b><span class="rec">'+esc(q[1])+'</span></li>').join('');
+
+const Hs=[
+ ['1. Several pieces are my additions, not the spec\'s.','Serving files by document id, the is_deleted and deleted_at columns, and the column lengths are design choices. Treat them as choices, not requirements.'],
+ ['2. Disk and database cannot be changed in one atomic step.','The flows above make failure safe in the common cases (roll back, then delete new files). A server crash at exactly the wrong moment can still leave a stray file. A small cleanup script that compares the uploads folder with the documents table would close that gap. I would treat it as optional.'],
+ ['3. "No orphaned files" cannot be guaranteed if deleting an old file fails.','The flow deletes the old file after commit and logs a failure rather than undoing a successful update. That is the usual trade-off, but it means the rule is "almost always", not "always".'],
+ ['4. Stripping HTML is not enough on its own.','It also removes harmless characters like "<" in an address. Output must still be escaped wherever data is shown, so the page is safe even if something slips through.'],
+ ['5. Search with LIKE \'%term%\' gets slow on large tables.','It cannot use an index. For an internship-scale project that is fine; I mention it so it is a known limit rather than a surprise.'],
+ ['6. I have not drawn the bonus features.','Login, CSV export and import, and the audit log would change some flows (for example, an audit row on every write). They are listed at the end of the build order and can be added to the chart later.'],
+ ['7. Kept files take up disk space.','Files of deleted vendors are never cleaned up. That is fine at this scale, but a real system would need a retention rule.']
+];
+document.getElementById('hlist').innerHTML=Hs.map(q=>'<li><b>'+esc(q[0])+'</b><span class="rec">'+esc(q[1])+'</span></li>').join('');
+
+const O=[
+ ['','Decide the rules and the stack (React, FastAPI, MySQL).'],
+ ['','Database: create the two tables and draw the ER diagram (a required deliverable). Make the first Git commit.'],
+ ['','Create vendor: form, validation on both sides, file upload and checks. This is the largest part and holds most of the rules.'],
+ ['','List with search, filters and pagination, then the detail page with view and download.'],
+ ['','Update: edit fields, replace and add documents, the GST rule on update, old-file cleanup.'],
+ ['','Soft delete with the confirm dialog. Files are kept.'],
+ ['','Deliverables: Postman collection, README with setup steps and screenshots, the 5 to 10 minute demo. Commit regularly throughout, not once at the end.'],
+ ['bonus','Bonus, only once everything above works: admin login, CSV export, audit log, then CSV import (the hardest bonus).']
+];
+document.getElementById('olist').innerHTML=O.map((s,i)=>'<li class="'+s[0]+'"><span class="n">'+(i+1)+'</span><span>'+esc(s[1])+'</span></li>').join('');
+}
+</script>
+</body>
+</html>
