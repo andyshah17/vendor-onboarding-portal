@@ -80,6 +80,20 @@ Postman: import `postman/vendor-portal.postman_collection.json`. The
 | `GET /vendors?page=&search=&category=&status=` | Non-deleted vendors, 10 per page, newest first; search by part of name or email. 422 for a bad parameter. |
 | `GET /vendors/{id}` | One vendor with its documents. 404 if missing or deleted. |
 | `GET /documents/{id}` | The document's file, shown inline; add `?download=1` to save it instead. 404 if missing, its vendor is deleted, or the file is gone. |
+| `PUT /vendors/{id}` | Full update (same multipart form as create; files optional). 200 + vendor, 422 field errors, 404 if missing or deleted. |
+| `DELETE /vendors/{id}` | Soft delete. 204 with no body; 404 if missing or already deleted. |
+
+Edit rules:
+
+- Every text field is sent each time (no partial update). A file left
+  empty keeps the current document; a file sent replaces it.
+- A changed PAN number needs a new PAN card, and a new or changed GST
+  number needs a new GST certificate, in the same request.
+- Clearing the GST number removes the GST certificate (row and file).
+- Replaced files are deleted only after the change is committed. If that
+  delete fails, the edit still succeeds and the old file stays on disk.
+- Soft delete keeps the vendor's files and document rows; they are just
+  no longer listed or served. Its email, PAN and GST number stay taken.
 
 Errors: 422 is always `{"errors": {field: message}}`, 404 is
 `{"error": message}`. Responses never contain file paths or the
