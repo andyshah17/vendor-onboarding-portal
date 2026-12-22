@@ -124,6 +124,8 @@ python -m pytest -v
 
 **List page**
 - 10 per page, newest first. Search by name or email; filter by category and status.
+- Search is "contains" and ignores case **and accents** (`cafe` finds "Café"), from the `utf8mb4_0900_ai_ci` collation. Decided 2026-12-22: keep it. `%`, `_` and `\` in a search match literally.
+- Errors: a bad `page`, `category`, `status` or a search over 100 characters is a 422 field error; a page past the end returns `items: []`. A missing or deleted vendor or document is 404 `{"error": "... not found."}`.
 
 **Backend design**
 - Insert the vendor inside a transaction **before** saving files (the filename needs the vendor id: `vendorId_docType_timestamp.ext`). On failure: roll back and delete any newly written files.
