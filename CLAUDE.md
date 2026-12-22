@@ -124,7 +124,7 @@ No open questions right now. If a new one comes up, list it here instead of deci
 
 ## Status (2026-12-22)
 
-Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, this file. Schema loaded locally on MySQL 8.0 and tests pass.
-**Next PR:** `schema.sql` and `docs/er-diagram.md` do not match the answers above yet. GST is not unique there, and their notes still describe deleting files on soft delete. Until that PR is merged, this file wins on those two points.
+Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema. Schema loaded locally on MySQL 8.0 and tests pass.
+**Local database:** if it was created before 2026-12-22, it still needs `ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);` (keeps the data; `schema.sql` would wipe it).
 Not started: FastAPI app and routes, file handling, React frontend, Postman collection, README sections.
-After that: a framework-neutral file-handling module (MIME/size check, naming, save/delete), as its own PR.
+Next proposed step: a framework-neutral file-handling module (MIME/size check, naming, save/delete), as its own PR.
