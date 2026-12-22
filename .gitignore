@@ -37,3 +37,6 @@ private/
 .idea/
 .DS_Store
 Thumbs.db
+
+# ---------- Claude Code agent worktrees (full repo copies) ----------
+.claude/worktrees/
