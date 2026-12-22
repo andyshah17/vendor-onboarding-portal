@@ -2,7 +2,7 @@
 // bodies with missing number fields, and rows that crash a render.
 // The backend is faked with fetchMock; no server needed.
 import { StrictMode } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -54,17 +54,25 @@ describe('QA2 list: many changes during one pending search', () => {
     renderAt('/vendors')
     await screen.findByText('30 vendors')
 
-    // fireEvent (synchronous) instead of userEvent so all of it surely
-    // happens inside one debounce window.
-    const start = Date.now()
-    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'a' } })
-    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'ab' } })
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'IT' } })
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'Active' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    // All four actions must fall inside one debounce window for this test to mean anything.
-    expect(Date.now() - start).toBeLessThan(SEARCH_DELAY_MS)
-    await sleep(SEARCH_DELAY_MS + 300)
+    // The clock is frozen (fake setTimeout) while the actions happen, so
+    // all of them surely fall inside one debounce window however busy the
+    // machine is. fireEvent is synchronous; fetch promises still resolve.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'a' } })
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'ab' } })
+      fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'IT' } })
+      fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'Active' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+      // Still inside the window: the typed text has not reached the URL.
+      expect(currentUrl()).not.toMatch(/search=/)
+      act(() => {
+        vi.advanceTimersByTime(SEARCH_DELAY_MS + 50)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    await sleep(300)
 
     expect(currentUrl()).toBe('/vendors?category=IT&status=Active&search=ab')
     expect(lastRequestParams(fetchMock)).toEqual({ category: 'IT', status: 'Active', search: 'ab' })
@@ -198,7 +206,10 @@ describe('QA2 list: typing right after a search was applied', () => {
     await sleep(SEARCH_DELAY_MS + 50)
     // The user keeps typing what they see.
     expect(box).toHaveValue('ab')
-    await user.type(box, 'c')
+    // Typing "c" at the end. fireEvent, not user.type: user-event keeps
+    // its own caret after "a" (the change above happened behind its back)
+    // and would give "ac" even on a plain <input> with no page code.
+    fireEvent.change(box, { target: { value: 'abc' } })
     await sleep(SEARCH_DELAY_MS + 300)
 
     expect(box).toHaveValue('abc')
