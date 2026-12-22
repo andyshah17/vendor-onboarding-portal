@@ -507,3 +507,145 @@ def test_resolve_returns_path_inside_upload_dir(tmp_path):
     p = resolve_upload_path(tmp_path, "sub/../a.pdf")
     assert p == (tmp_path / "a.pdf").resolve()
     assert tmp_path.resolve() in p.parents
+
+
+# ---------------------------------------------------------------------------
+# Round 2: attacks on the file-name guard used by save_file (commit 2fff8d8)
+# ---------------------------------------------------------------------------
+
+def _files_under(root):
+    return [p for p in Path(root).rglob("*") if p.is_file()]
+
+
+def _refused_or_really_stored(tmp_path, name, data=PDF):
+    """Either save_file refuses (and writes nothing) or the bytes really are
+    in a regular file whose name on disk is exactly the returned name."""
+    up = tmp_path / "up"
+    try:
+        rel = save_file(up, name, data)
+    except (ValueError, OSError):
+        assert _files_under(tmp_path) == [], f"refused {name!r} but left a file"
+        return None
+    assert [p.name for p in up.iterdir()] == [rel] == [name]
+    assert (up / rel).is_file() and (up / rel).read_bytes() == data
+    return rel
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        # reserved device names, any case, with or without extensions
+        "con", "CON", "Con", "prn", "aux", "nul", "NUL",
+        "COM1", "com9", "LPT1", "lpt9", "Com5.pdf",
+        "Nul.txt.pdf", "con.pdf", "AUX.PNG", "PRN.jpg", "LPT3.tar.gz",
+        # control characters (ord < 32) anywhere, including trailing
+        "x.pdf\t", "\tx.pdf", "x\n.pdf", "x.pdf\n", "x\r.pdf", "x\x1f.pdf",
+        "x\x01.pdf", "\x00",
+        # trailing dot / space; names made only of spaces or dots
+        " ", "   ", "...", "x.", "x ", "x.pdf .", "\u0928\u093e\u092e.pdf ",
+        # colons anywhere
+        ":", "x:", ":x.pdf", "x.pdf:", "x.pdf::$DATA",
+    ],
+)
+def test_guard_refuses_and_writes_nothing(tmp_path, name):
+    up = tmp_path / "up"
+    with pytest.raises(ValueError):
+        save_file(up, name, PDF)
+    assert _files_under(tmp_path) == []
+    # a refused name must not even create the uploads folder's contents
+    assert not up.exists() or list(up.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "COM10.pdf", "LPT10.pdf", "COM10", "CONSOLE.pdf", "NULL.pdf",
+        "AUXILIARY.pdf", "xCON.pdf", "con_1.pdf", "PRN1.pdf", "COMX.pdf",
+        "a.con", "file.NUL", "x.COM1",              # reserved word only as an extension
+        "x.pdf.pdf", "x..pdf", "a b.pdf",            # inner dots and spaces are fine
+        "\u0928\u093e\u092e.pdf",                    # Devanagari allowed on purpose
+        "\u0966\u0967\u0968.pdf",                    # Devanagari digits
+    ],
+)
+def test_guard_allows_ordinary_names(tmp_path, name):
+    assert save_file(tmp_path, name, PDF) == name
+    assert [p.name for p in tmp_path.iterdir()] == [name]
+    assert (tmp_path / name).read_bytes() == PDF
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Not in the guard's list. Older Windows treated these as devices too;
+        # whatever the OS does, the bytes must not be silently lost.
+        "CON .pdf", "AUX .pdf", "nul .txt.pdf",
+        "COM0.pdf", "LPT0.pdf",
+        "COM\u00b9.pdf", "COM\u00b2", "LPT\u00b3.pdf",   # superscript digits
+        "CONIN$", "CONOUT$.pdf",
+        # DEL (127) and a C1 control: contract rejects only ord < 32
+        "x\x7f.pdf", "x\x85.pdf",
+        # leading space / leading dot
+        " x.pdf", ".hidden", ".pdf", "..x.pdf",
+        # characters Windows forbids but the guard does not list
+        "a?b.pdf", "a*b.pdf", "a<b.pdf", "a>b.pdf", 'a"b.pdf', "a|b.pdf",
+    ],
+)
+def test_unlisted_odd_names_never_lose_data(tmp_path, name):
+    _refused_or_really_stored(tmp_path, name)
+
+
+@pytest.mark.parametrize("length", [255, 256, 300, 5000])
+def test_very_long_names_never_lose_data(tmp_path, length):
+    name = "x" * (length - 4) + ".pdf"
+    assert len(name) == length
+    _refused_or_really_stored(tmp_path, name)
+
+
+@pytest.mark.parametrize("length", [256, 300])
+def test_names_over_255_chars_are_never_stored(tmp_path, length):
+    # NTFS and ext4 both cap one name at 255 chars, so this must fail somehow.
+    name = "x" * (length - 4) + ".pdf"
+    with pytest.raises((ValueError, OSError)):
+        save_file(tmp_path / "up", name, PDF)
+    assert _files_under(tmp_path) == []
+
+
+@pytest.mark.parametrize("vendor_id", [1, 9, 10, 2**31 - 1, 10**18])
+@pytest.mark.parametrize("doc_type", ["PAN_CARD", "GST_CERTIFICATE", "CANCELLED_CHEQUE"])
+@pytest.mark.parametrize("ext, data", [("pdf", PDF), ("png", PNG), ("jpg", JPG)])
+def test_every_make_filename_output_still_saves(tmp_path, vendor_id, doc_type, ext, data):
+    name = make_filename(vendor_id, doc_type, ext, NOW)
+    assert save_file(tmp_path, name, data) == name
+    assert (tmp_path / name).read_bytes() == data
+
+
+@pytest.mark.parametrize("now", [datetime(1, 1, 1), datetime(9999, 12, 31, 23, 59, 59)])
+def test_make_filename_extreme_dates_still_save(tmp_path, now):
+    name = make_filename(1, "PAN_CARD", "pdf", now)
+    assert save_file(tmp_path, name, PDF) == name
+
+
+def test_refused_name_does_not_disturb_existing_files(tmp_path):
+    save_file(tmp_path, "1_PAN_CARD_20261221093015.pdf", PDF)
+    for bad in ["CON", "nul.pdf", "x.pdf ", "x\t.pdf", "a:b.pdf"]:
+        with pytest.raises(ValueError):
+            save_file(tmp_path, bad, PNG)
+    assert [p.name for p in tmp_path.iterdir()] == ["1_PAN_CARD_20261221093015.pdf"]
+    assert (tmp_path / "1_PAN_CARD_20261221093015.pdf").read_bytes() == PDF
+
+
+@pytest.mark.parametrize("name", [["x.pdf"], ("x.pdf",), 1.5, True, Path("x.pdf")])
+def test_guard_refuses_non_str_names(tmp_path, name):
+    with pytest.raises(ValueError):
+        save_file(tmp_path / "up", name, PDF)
+    assert _files_under(tmp_path) == []
+
+
+class _StrSub(str):
+    pass
+
+
+def test_str_subclass_name_still_checked(tmp_path):
+    with pytest.raises(ValueError):
+        save_file(tmp_path / "up", _StrSub("CON.pdf"), PDF)
+    assert _files_under(tmp_path) == []
