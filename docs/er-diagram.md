@@ -15,7 +15,7 @@ erDiagram
         VARCHAR(254) email UK "NOT NULL, uq_vendors_email"
         CHAR(10) phone "NOT NULL, 10 digits, starts 6-9"
         CHAR(10) pan_number UK "NOT NULL, ABCDE1234F, uq_vendors_pan"
-        CHAR(15) gst_number "NULL allowed, GSTIN format"
+        CHAR(15) gst_number UK "NULL allowed, GSTIN format, uq_vendors_gst"
         ENUM category "NOT NULL: IT, Logistics, Manufacturing, Services"
         VARCHAR(255) address "NOT NULL, not blank"
         VARCHAR(100) city "NOT NULL, not blank"
@@ -50,6 +50,7 @@ erDiagram
 | vendors | `PRIMARY KEY` | `id` | One row per vendor |
 | vendors | `uq_vendors_email` | `email` | No two vendors share an email. Covers soft-deleted rows too, and is case-insensitive (collation `utf8mb4_0900_ai_ci`) |
 | vendors | `uq_vendors_pan` | `pan_number` | No two vendors share a PAN. Covers soft-deleted rows too |
+| vendors | `uq_vendors_gst` | `gst_number` | No two vendors share a GST number. Covers soft-deleted rows too. Any number of vendors can have none (`NULL`) |
 | vendors | `idx_vendors_list` (plain index, not unique) | `is_deleted, created_at` | Speeds up the "not deleted, newest first" list |
 | documents | `PRIMARY KEY` | `id` | One row per uploaded file |
 | documents | `uq_documents_vendor_type` | `vendor_id, doc_type` | One file per document type per vendor, so at most 3 documents per vendor |
@@ -62,7 +63,7 @@ The CHECK constraints (name length, phone, PAN, GSTIN, pincode, email shape, non
 
 - A vendor can have 0 to 3 document rows: `PAN_CARD`, `GST_CERTIFICATE`, `CANCELLED_CHEQUE`, at most one of each.
 - The diagram shows "zero or more" because that is all the database enforces. "Every vendor has a PAN card" and "a GST number needs a GST certificate" are backend rules (the database cannot check a rule across two tables).
-- Soft-deleting a vendor keeps the `vendors` row. The backend deletes that vendor's document rows and files itself. `ON DELETE CASCADE` only fires if a vendor row is ever hard-deleted.
+- Soft-deleting a vendor keeps the `vendors` row. The vendor's document rows and files are kept too, but no longer served. `ON DELETE CASCADE` only fires if a vendor row is ever hard-deleted.
 
 ## Regenerating the PNG and SVG
 
