@@ -734,7 +734,7 @@ def update_vendor(
         except (OSError, ValueError):
             # The edit IS saved; failing the request now would tell the
             # admin it was not. The old file stays on disk as a stray,
-            # unused file (known limit, see the discussion doc).
+            # unused file (known limit: nothing cleans strays up yet).
             pass
 
     return get_vendor(conn, vendor_id), {}
