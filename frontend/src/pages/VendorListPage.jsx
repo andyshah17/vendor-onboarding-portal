@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { listVendors } from '../api'
 import { CATEGORIES, STATUSES, pickChoice } from '../choices'
 import { countVendors, formatDate } from '../format'
@@ -31,23 +31,16 @@ export default function VendorListPage() {
   // its 422 message is shown (see the error state below).
   const urlPage = searchParams.get('page') || ''
 
+  // useLocation gives the current address. Its `key` is new for every
+  // navigation, including Back/Forward, even when the address text is
+  // the same as before. We use it below to notice "the user went somewhere".
+  const location = useLocation()
+
   // useState gives a component memory between renders: a value plus a
   // function to change it. Changing it makes React redraw the component.
-  // The search box has its own state because the URL only catches up after
-  // the user stops typing.
+  // searchText is what the search box shows. It is separate from the URL
+  // because the URL only catches up after the user stops typing.
   const [searchText, setSearchText] = useState(urlSearch)
-
-  // When the URL's search changes from outside the box (Back button,
-  // "Clear filters"), show it in the box. React's advice is to do this
-  // while rendering, by remembering the last URL value we saw, rather than
-  // in an effect (which would draw the old text once first).
-  // The trim check keeps what the user is typing when only spaces differ
-  // (the URL holds the trimmed text).
-  const [seenUrlSearch, setSeenUrlSearch] = useState(urlSearch)
-  if (urlSearch !== seenUrlSearch) {
-    setSeenUrlSearch(urlSearch)
-    if (searchText.trim() !== urlSearch) setSearchText(urlSearch)
-  }
 
   // The answer to the last finished request, tagged with which request it
   // was for. "Loading" is not stored: it simply means the newest answer is
@@ -55,10 +48,6 @@ export default function VendorListPage() {
   const requestKey = [urlPage, urlSearch, urlCategory, urlStatus].join('|')
   const [result, setResult] = useState({ key: null, data: null, error: null })
   const loading = result.key !== requestKey
-
-  // useRef is memory that does NOT redraw when it changes. Here: the
-  // pending search timer, so the next keystroke can cancel it.
-  const searchTimer = useRef(null)
 
   // useEffect runs code after React has drawn the page: the place for work
   // that talks to the outside world, like fetching. The list in [] says
@@ -85,24 +74,82 @@ export default function VendorListPage() {
     }
   }, [urlPage, urlSearch, urlCategory, urlStatus])
 
-  // Cancel a pending search timer when the page goes away, so it cannot
-  // change the URL after the user has moved to another page.
-  useEffect(() => {
-    return () => clearTimeout(searchTimer.current)
+  // ---- How the search box and the URL stay in step ----
+  //
+  // 1. Typing only changes searchText. An effect waits for a 300 ms pause
+  //    in searchText, then calls applySearch. Enter calls it at once.
+  // 2. applySearch puts the text in the URL, unless the URL already has
+  //    it. It remembers that THIS page made that navigation.
+  // 3. When the address changes and this page did not cause it (Back,
+  //    Forward, a link), the box is set to the URL's search. That also
+  //    cancels any typed search still waiting: the pause effect restarts
+  //    with the URL's own text, and applying that changes nothing.
+  // The page never overwrites the box because of its own navigation, so a
+  // letter typed while the URL is catching up is never lost.
+
+  // useRef is memory that does NOT redraw when it changes.
+  //
+  // "Stale closure": a timer started during one render keeps that render's
+  // values. If the user picks a category during the pause, the timer would
+  // still see the old URL and its update would wipe the category. So the
+  // timer and the handlers read the URL and the URL setter from this ref,
+  // which is refreshed after every render (no dependency list = every
+  // time). useLayoutEffect runs right after the page is drawn, before any
+  // timer can fire, so the ref is never a render behind.
+  const latest = useRef({ searchParams, setSearchParams })
+  useLayoutEffect(() => {
+    latest.current = { searchParams, setSearchParams }
+  })
+
+  // The address (query part) this page itself last navigated to, so the
+  // location effect below can tell its own navigations from the user's.
+  const ownNavigation = useRef(null)
+
+  // Every URL change this page makes goes through here.
+  const navigateTo = useCallback((next) => {
+    const text = next.toString()
+    // location.search has a leading "?", or is '' when there is no query.
+    ownNavigation.current = text ? `?${text}` : ''
+    latest.current.setSearchParams(next)
   }, [])
 
-  // The search value this page itself last put in the URL (see applySearch).
-  const appliedSearch = useRef(null)
+  // Put the (trimmed) text in the URL, back on page 1, other filters kept.
+  // Reads only refs, so a call from an old timer still sees the newest URL.
+  const applySearch = useCallback(
+    (text) => {
+      const trimmed = text.trim()
+      const current = latest.current.searchParams
+      // Nothing new to search for: do not reset the page or add history.
+      if (trimmed === (current.get('search') || '')) return
+      const next = new URLSearchParams(current)
+      if (trimmed) next.set('search', trimmed)
+      else next.delete('search')
+      next.delete('page')
+      navigateTo(next)
+    },
+    [navigateTo],
+  )
 
-  // When the URL's search changes from outside (Back/Forward, a link),
-  // drop any search still waiting for the typing pause: the box now shows
-  // the URL's value, so applying the old typed text a moment later would
-  // undo the user's Back. A change this page made itself is left alone,
-  // in case the user has already typed the next letter.
+  // Debounce: every change to searchText starts a new 300 ms timer and the
+  // cleanup cancels the previous one, so only a pause in typing searches.
+  // The cleanup also runs when the page goes away, so no timer can change
+  // the URL after the user has moved to another page.
   useEffect(() => {
-    if (urlSearch !== appliedSearch.current) clearTimeout(searchTimer.current)
-    appliedSearch.current = null
-  }, [urlSearch])
+    const timer = setTimeout(() => applySearch(searchText), SEARCH_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [searchText, applySearch])
+
+  // Step 3 above. lastLocationKey skips the first run (the box already
+  // starts with the URL's search).
+  const lastLocationKey = useRef(location.key)
+  useEffect(() => {
+    if (location.key === lastLocationKey.current) return
+    lastLocationKey.current = location.key
+    const madeByThisPage = location.search === ownNavigation.current
+    // Used once: a later Back/Forward to the same address is the user's.
+    ownNavigation.current = null
+    if (!madeByThisPage) setSearchText(urlSearch)
+  }, [location.key, location.search, urlSearch])
 
   /**
    * Change some query params. `changes` maps a name to its new value;
@@ -110,52 +157,13 @@ export default function VendorListPage() {
    * to page 1, since page 4 of the old results means nothing for new ones.
    */
   function updateParams(changes) {
-    // The function form: React Router hands us the params to start from,
-    // instead of this render's `searchParams` being copied.
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current)
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === '' || value === null || value === undefined) next.delete(key)
-        else next.set(key, String(value))
-      }
-      if (!('page' in changes)) next.delete('page')
-      return next
-    })
-  }
-
-  function applySearch(text) {
-    clearTimeout(searchTimer.current)
-    const trimmed = text.trim()
-    // Nothing new to search for: do not reset the page or add history.
-    if (trimmed === urlSearch) return
-    appliedSearch.current = trimmed
-    updateParams({ search: trimmed })
-  }
-
-  // "Stale closure": every render makes brand-new copies of the functions
-  // above, and each copy remembers the values of the render it came from
-  // (urlSearch, searchParams, setSearchParams). The search timer waits
-  // 300 ms; if the user picks a category in that time, the page renders
-  // again, but the timer still holds the OLD applySearch, which only knows
-  // the old URL, and its update wiped the new category.
-  // Fix: the timer looks up the newest applySearch in this ref when it
-  // fires. The ref is refreshed after every render (the effect has no
-  // dependency list, so it runs each time).
-  // Note: the function form of setSearchParams alone is not enough here,
-  // because React Router fills in `current` from the render that the old
-  // setSearchParams came from.
-  const latestApplySearch = useRef(applySearch)
-  useEffect(() => {
-    latestApplySearch.current = applySearch
-  })
-
-  function handleSearchChange(event) {
-    const text = event.target.value
-    setSearchText(text)
-    // Debounce: restart the timer on every keystroke; only the last one
-    // (after SEARCH_DELAY_MS of quiet) actually searches.
-    clearTimeout(searchTimer.current)
-    searchTimer.current = setTimeout(() => latestApplySearch.current(text), SEARCH_DELAY_MS)
+    const next = new URLSearchParams(latest.current.searchParams)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === '' || value === null || value === undefined) next.delete(key)
+      else next.set(key, String(value))
+    }
+    if (!('page' in changes)) next.delete('page')
+    navigateTo(next)
   }
 
   function handleSearchSubmit(event) {
@@ -165,9 +173,10 @@ export default function VendorListPage() {
   }
 
   function clearFilters() {
-    clearTimeout(searchTimer.current)
+    // Emptying the box also cancels a typed search still waiting (the
+    // pause effect restarts with '', which matches the cleared URL).
     setSearchText('')
-    setSearchParams(new URLSearchParams())
+    navigateTo(new URLSearchParams())
   }
 
   const hasFilters = Boolean(urlSearch || urlCategory || urlStatus)
@@ -190,7 +199,7 @@ export default function VendorListPage() {
             placeholder="Name or email"
             maxLength={SEARCH_MAX_LENGTH}
             value={searchText}
-            onChange={handleSearchChange}
+            onChange={(event) => setSearchText(event.target.value)}
           />
         </form>
 

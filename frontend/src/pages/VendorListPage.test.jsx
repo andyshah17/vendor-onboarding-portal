@@ -1,7 +1,7 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { SEARCH_DELAY_MS } from './VendorListPage'
 import { BAD_ANSWER_ERROR, NETWORK_ERROR } from '../api'
@@ -222,6 +222,57 @@ describe('VendorListPage: search while the pause is still running', () => {
 
     await sleep(SEARCH_DELAY_MS + 200)
     expect(currentUrl()).toBe('/vendors')
+  })
+  it('Back to a URL whose search is the same (empty) still cancels the typed search', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors')
+    await screen.findByText('1 vendor')
+    await user.selectOptions(screen.getByLabelText('Category'), 'Services')
+    expect(currentUrl()).toBe('/vendors?category=Services')
+
+    // Both URLs have no search, so only the navigation itself tells the
+    // page that the user went somewhere else.
+    await user.type(screen.getByLabelText('Search'), 'qq')
+    await user.click(screen.getByRole('button', { name: 'test-back' }))
+    await sleep(SEARCH_DELAY_MS + 200)
+
+    expect(currentUrl()).toBe('/vendors')
+    expect(screen.getByLabelText('Search')).toHaveValue('')
+    expect(fetchMock.mock.calls.some((call) => call[0].includes('search=qq'))).toBe(false)
+  })
+
+  it('keeps a letter typed just as the pause ends, before the page redraws', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors')
+    await screen.findByText('1 vendor')
+    const box = screen.getByLabelText('Search')
+
+    // Run the first search timer, then type "x" straight after it, before
+    // React has drawn the URL that timer set.
+    const realSetTimeout = globalThis.setTimeout
+    let done = false
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, ms, ...rest) => {
+      if (ms === SEARCH_DELAY_MS && !done) {
+        done = true
+        return realSetTimeout(() => {
+          callback()
+          fireEvent.change(box, { target: { value: 'kx' } })
+        }, ms)
+      }
+      return realSetTimeout(callback, ms, ...rest)
+    })
+
+    await user.type(box, 'k')
+    await sleep(SEARCH_DELAY_MS + 200)
+    spy.mockRestore()
+    expect(box).toHaveValue('kx')
+    await sleep(SEARCH_DELAY_MS + 200)
+
+    expect(box).toHaveValue('kx')
+    expect(currentUrl()).toBe('/vendors?search=kx')
+    expect(lastRequestParams(fetchMock)).toEqual({ search: 'kx' })
   })
 })
 
