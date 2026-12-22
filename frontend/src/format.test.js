@@ -15,6 +15,20 @@ describe('formatDate', () => {
     expect(formatDate('yesterday')).toBe('yesterday')
     expect(formatDate(null)).toBe('')
   })
+
+  it('shows a date that does not exist as it came, instead of rolling it into the next month', () => {
+    expect(formatDate('2026-02-29T10:00:00')).toBe('2026-02-29T10:00:00') // 2026 is not a leap year
+    expect(formatDate('2026-04-31T10:00:00')).toBe('2026-04-31T10:00:00')
+    expect(formatDate('2026-00-10T10:00:00')).toBe('2026-00-10T10:00:00')
+    expect(formatDate('2026-13-01T10:00:00')).toBe('2026-13-01T10:00:00')
+    expect(formatDate('2026-05-00T10:00:00')).toBe('2026-05-00T10:00:00')
+  })
+
+  it('accepts 29 February in a leap year, including the 400-year rule', () => {
+    expect(formatDate('2028-02-29T10:00:00')).toBe('29 Feb 2028')
+    expect(formatDate('2000-02-29T10:00:00')).toBe('29 Feb 2000')
+    expect(formatDate('2100-02-29T10:00:00')).toBe('2100-02-29T10:00:00') // divisible by 100, not 400
+  })
 })
 
 describe('countVendors', () => {
