@@ -1,5 +1,5 @@
 """
-Vendor operations that need the database: create, read, list (more to come).
+Vendor operations that need the database: create, read, list, edit, delete.
 
 Plain Python on purpose, like validation.py and files.py: no FastAPI.
 The API route only turns HTTP into a dict + bytes, calls these
@@ -540,3 +540,224 @@ def _undo(conn, upload_dir: Path, saved: list[str]) -> None:
             delete_file(upload_dir, name)
         except (OSError, ValueError):
             pass
+
+
+# ---------------------------------------------------------------------------
+# Edit
+# ---------------------------------------------------------------------------
+
+GST_CERT_NEW_NUMBER = "Upload the GST certificate for the new GST number."
+PAN_CARD_NEW_NUMBER = "Upload the PAN card copy for the new PAN number."
+# Two replaces of the same document within one second would get the same
+# file name (the timestamp has whole seconds) and save_file never
+# overwrites. Rare, and a retry a second later works.
+TRY_AGAIN = "Please try again in a moment."
+
+
+class VendorNotFound(LookupError):
+    """The vendor does not exist or is soft-deleted (the route answers 404)."""
+
+
+def check_edit_files(
+    clean: dict[str, Any],
+    errors: dict[str, str],
+    files: dict[str, bytes | None],
+    current: dict[str, Any],
+    on_file: dict[str, str],
+) -> dict[str, tuple[str, bytes]]:
+    """Like check_files, but for an edit: the rules apply to the vendor
+    AS IT WILL BE after the edit.
+
+    Args:
+        current: the vendor's stored pan_number and gst_number.
+        on_file: {doc_type: file_path} of the documents it has now.
+
+    Rules:
+        * A NEW PAN number needs a new PAN card in this request: the card
+          on file shows the old number. Same PAN: the card is optional
+          (sent = replace).
+        * A NEW GST number (none before, or a different one) needs a new
+          certificate, for the same reason. Same GST number: optional,
+          as long as a certificate is on file.
+        * No GST number: a certificate upload is rejected as on create.
+          One on file is deleted by update_vendor after the commit.
+        * Cancelled cheque: always optional; sent = add or replace.
+    "New" compares CLEANED values, so "abcde1234f" is the same PAN as
+    the stored "ABCDE1234F".
+    """
+    checked = _check_uploads(files, errors)
+
+    pan = clean.get("pan_number")
+    if files.get("pan_card") is None:
+        if pan is not None and pan != current["pan_number"]:
+            errors["pan_card"] = PAN_CARD_NEW_NUMBER
+        elif "PAN_CARD" not in on_file:
+            # Should not happen (create requires one), but every vendor
+            # must keep a PAN card.
+            errors["pan_card"] = PAN_REQUIRED
+
+    gst = clean.get("gst_number")
+    has_cert = files.get("gst_certificate") is not None
+    if gst is not None:
+        if not has_cert:
+            if gst != current["gst_number"]:
+                errors["gst_certificate"] = GST_CERT_NEW_NUMBER
+            elif "GST_CERTIFICATE" not in on_file:
+                errors["gst_certificate"] = GST_CERT_REQUIRED
+    elif "gst_number" in errors:
+        # An invalid GST number was typed: we cannot tell yet if it is
+        # new. Ask for a certificate only if there is none at all,
+        # which is what create would say too.
+        if not has_cert and "GST_CERTIFICATE" not in on_file:
+            errors["gst_certificate"] = GST_CERT_REQUIRED
+    elif has_cert and "gst_certificate" not in errors:
+        errors["gst_certificate"] = GST_CERT_WITHOUT_NUMBER
+    return checked
+
+
+def update_vendor(
+    conn,
+    vendor_id: int,
+    data: dict[str, Any],
+    files: dict[str, bytes | None],
+    upload_dir: Path,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """Full update of one vendor: every field, plus any documents sent.
+
+    Args: like create_vendor, plus the id of the vendor to edit.
+        files: only the documents to add or replace; a missing one keeps
+               what is on file.
+
+    Returns:
+        (vendor, {})    - saved; vendor as returned by get_vendor().
+        (None, errors)  - nothing changed; {field: message}.
+    Raises:
+        VendorNotFound  - no such vendor, or it is soft-deleted.
+        Anything unexpected, after rolling back and removing the NEW
+        files this call wrote (the old files are never touched then).
+
+    Order (see CLAUDE.md, "Backend design"):
+        1. Lock the vendor row (SELECT ... FOR UPDATE) and read its
+           documents. Locking FIRST means a second edit of the same
+           vendor waits for this one, so the rules below never look at
+           stale data, and two edits cannot both decide to delete the
+           same old file.
+        2. Validate fields, files, edit rules, duplicates. Any error:
+           roll back (releases the lock), nothing written.
+        3. Same transaction: UPDATE the vendor, save each new file, point
+           its documents row at it (or insert one), delete the GST
+           certificate row if the GST number was cleared. Commit.
+        4. Only AFTER the commit: delete the replaced files and the
+           cleared certificate's file. Before the commit they are still
+           what the DB points at; a failed transaction must leave them.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT pan_number, gst_number FROM vendors"
+            " WHERE id = %s AND is_deleted = FALSE FOR UPDATE",
+            (vendor_id,),
+        )
+        current = cur.fetchone()
+        if current is None:
+            conn.rollback()
+            raise VendorNotFound(vendor_id)
+        # FOR UPDATE here too: a locking read always sees the latest
+        # committed rows, never an older snapshot.
+        cur.execute(
+            "SELECT doc_type, file_path FROM documents WHERE vendor_id = %s FOR UPDATE",
+            (vendor_id,),
+        )
+        on_file = {row["doc_type"]: row["file_path"] for row in cur.fetchall()}
+
+    clean, errors = validate_vendor(data)
+    checked = check_edit_files(clean, errors, files, current, on_file)
+    errors.update(find_duplicates(conn, clean, exclude_id=vendor_id))
+    if errors:
+        conn.rollback()
+        return None, errors
+
+    now = now or datetime.now()
+    saved: list[str] = []      # new files written by this call
+    to_delete: list[str] = []  # old files to remove after the commit
+    try:
+        with conn.cursor() as cur:
+            # Every editable column, never id / is_deleted / deleted_at /
+            # created_at (VENDOR_COLUMNS holds only the form fields).
+            cur.execute(
+                f"UPDATE vendors SET {', '.join(f'{col} = %s' for col in VENDOR_COLUMNS)}"
+                " WHERE id = %s",
+                tuple(clean[col] for col in VENDOR_COLUMNS) + (vendor_id,),
+            )
+            for field, (ext, content) in checked.items():
+                doc_type = FILE_FIELDS[field]
+                try:
+                    name = save_file(
+                        upload_dir, make_filename(vendor_id, doc_type, ext, now), content
+                    )
+                except FileExistsError:
+                    _undo(conn, upload_dir, saved)
+                    return None, {field: TRY_AGAIN}
+                saved.append(name)
+                if doc_type in on_file:
+                    cur.execute(
+                        "UPDATE documents SET file_path = %s, uploaded_at = CURRENT_TIMESTAMP"
+                        " WHERE vendor_id = %s AND doc_type = %s",
+                        (name, vendor_id, doc_type),
+                    )
+                    to_delete.append(on_file[doc_type])
+                else:
+                    cur.execute(
+                        "INSERT INTO documents (vendor_id, doc_type, file_path)"
+                        " VALUES (%s, %s, %s)",
+                        (vendor_id, doc_type, name),
+                    )
+            if clean["gst_number"] is None and "GST_CERTIFICATE" in on_file:
+                # GST number cleared: the certificate goes too (row now,
+                # file after the commit).
+                cur.execute(
+                    "DELETE FROM documents WHERE vendor_id = %s AND doc_type = 'GST_CERTIFICATE'",
+                    (vendor_id,),
+                )
+                to_delete.append(on_file["GST_CERTIFICATE"])
+        conn.commit()
+    except Exception as exc:
+        _undo(conn, upload_dir, saved)
+        field = _duplicate_field(exc)
+        if field is not None:
+            return None, {field: UNIQUE_FIELDS[field]}
+        raise
+
+    for name in to_delete:
+        try:
+            delete_file(upload_dir, name)
+        except (OSError, ValueError):
+            # The edit IS saved; failing the request now would tell the
+            # admin it was not. The old file stays on disk as a stray,
+            # unused file (known limit, see the discussion doc).
+            pass
+
+    return get_vendor(conn, vendor_id), {}
+
+
+# ---------------------------------------------------------------------------
+# Delete
+# ---------------------------------------------------------------------------
+
+def soft_delete_vendor(conn, vendor_id: int) -> bool:
+    """Soft-delete one vendor. True if it was deleted now, False if it is
+    missing or was already deleted (the route answers 404 for both).
+
+    Only is_deleted and deleted_at change. The documents rows and files
+    are KEPT (mentor's decision, CLAUDE.md): they are simply no longer
+    listed or served. "AND is_deleted = FALSE" keeps the first deleted_at
+    when the same vendor is deleted twice.
+    """
+    with conn.cursor() as cur:
+        changed = cur.execute(
+            "UPDATE vendors SET is_deleted = TRUE, deleted_at = CURRENT_TIMESTAMP"
+            " WHERE id = %s AND is_deleted = FALSE",
+            (vendor_id,),
+        )
+    conn.commit()
+    return changed == 1
