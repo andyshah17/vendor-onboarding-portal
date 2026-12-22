@@ -6,9 +6,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T1 | Update local DB for unique GST (`ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);`) if created before 22 Dec | Dhruv | | | |
-| T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev | | | |
-| T4 | List endpoint: pagination, search, filters | backend-dev | | | |
+| T4 | List endpoint: pagination, search, filters | backend-dev | | | Includes GET /vendors/{id} and GET /documents/{id} (view/download). |
 | T5 | Update and delete endpoints | backend-dev | | | |
 | T6 | React frontend | frontend-dev | | | |
 | T7 | README, screenshots, demo prep | Dhruv | | | |
@@ -28,14 +26,22 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T2 | File-handling module: MIME/size check, naming, save/delete, with tests (pilot) | backend-dev | `claude/T2-file-handling` | | QA round 1 FAIL (6 Windows filename cases), fixed in 2fff8d8; QA round 2 PASS, 466 passed / 2 skipped. Waiting for Gate 2. |
+| T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev | `claude/T3-create-vendor` | | POST /vendors + Postman collection started. QA PASS first round, 643 passed / 2 skipped. Waiting for Gate 2. GET /documents/{id} moved to T4. |
 
 ## Done
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
+| T1 | Update local DB for unique GST (`ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);`) if created before 22 Dec | Dhruv | | | Checked 2026-12-22: uq_vendors_gst present on vendor_portal. |
+| T2 | File-handling module: MIME/size check, naming, save/delete, with tests (pilot) | backend-dev | `claude/T2-file-handling` | 8 | QA round 1 FAIL (6 Windows filename cases), fixed in 2fff8d8; QA round 2 PASS, 466 passed / 2 skipped. Merged 2026-12-22. |
 
 ## Standups
+
+### 2026-12-22 (evening)
+
+- **Done since last standup:** PR 8 (T2) merged. T1 confirmed done. MySQL login `vendor_app` and test database set up by Dhruv. T3 built by backend-dev; QA passed first round.
+- **Doing next:** Gate 2 and PR for T3, then T4.
+- **Blocked:** nothing.
 
 ### 2026-12-22 (afternoon)
 
