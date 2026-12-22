@@ -1,0 +1,116 @@
+{
+  "info": {
+    "name": "Vendor Onboarding Portal",
+    "description": "API for the Vendor Onboarding Portal. Start the API from backend/ with `uvicorn app.main:app --reload`, then set baseUrl if it is not http://localhost:8000. Errors come back as 422 with {\"errors\": {field: message}}.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Create vendor",
+      "request": {
+        "method": "POST",
+        "description": "Register a vendor with its documents (multipart form). Choose a file for pan_card before sending. 201 returns the vendor with its document ids; 422 returns field errors and saves nothing.",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "name",
+              "value": "Acme Traders",
+              "type": "text",
+              "description": "Required, 3-100 characters."
+            },
+            {
+              "key": "email",
+              "value": "accounts@acme.example",
+              "type": "text",
+              "description": "Required, unique (ignoring case), deleted vendors included."
+            },
+            {
+              "key": "phone",
+              "value": "+91 98765 43210",
+              "type": "text",
+              "description": "Required. Spaces and one leading +91 are removed; then 10 digits starting 6-9."
+            },
+            {
+              "key": "pan_number",
+              "value": "ABCDE1234F",
+              "type": "text",
+              "description": "Required, unique. Format ABCDE1234F (lowercase is uppercased)."
+            },
+            {
+              "key": "gst_number",
+              "value": "",
+              "type": "text",
+              "description": "Optional, unique if given. 15-character GSTIN, e.g. 27ABCDE1234F1Z5. If filled, gst_certificate is required."
+            },
+            {
+              "key": "category",
+              "value": "IT",
+              "type": "text",
+              "description": "Required: IT, Logistics, Manufacturing or Services (any case)."
+            },
+            {
+              "key": "address",
+              "value": "12 MG Road",
+              "type": "text",
+              "description": "Required, max 255 characters."
+            },
+            {
+              "key": "city",
+              "value": "Pune",
+              "type": "text",
+              "description": "Required, max 100 characters."
+            },
+            {
+              "key": "pincode",
+              "value": "411001",
+              "type": "text",
+              "description": "Required, 6 digits, cannot start with 0."
+            },
+            {
+              "key": "status",
+              "value": "Active",
+              "type": "text",
+              "description": "Optional: Active or Inactive. Blank means Active."
+            },
+            {
+              "key": "pan_card",
+              "type": "file",
+              "src": [],
+              "description": "Required. PDF, JPG or PNG, max 2 MB (type checked from the file content)."
+            },
+            {
+              "key": "gst_certificate",
+              "type": "file",
+              "src": [],
+              "description": "Required when gst_number is filled; rejected when it is blank."
+            },
+            {
+              "key": "cancelled_cheque",
+              "type": "file",
+              "src": [],
+              "description": "Optional. PDF, JPG or PNG, max 2 MB."
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/vendors",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "vendors"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}
