@@ -1,13 +1,23 @@
 {
   "info": {
     "name": "Vendor Onboarding Portal",
-    "description": "API for the Vendor Onboarding Portal. Start the API from backend/ with `uvicorn app.main:app --reload`, then set baseUrl if it is not http://localhost:8000. Errors come back as 422 with {\"errors\": {field: message}}.",
+    "description": "API for the Vendor Onboarding Portal. Start the API from backend/ with `uvicorn app.main:app --reload`, then set baseUrl if it is not http://localhost:8000. Errors come back as 422 with {\"errors\": {field: message}}. A missing vendor or document is 404 with {\"error\": message}.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "baseUrl",
       "value": "http://localhost:8000"
+    },
+    {
+      "key": "vendorId",
+      "value": "1",
+      "description": "Id of a vendor to fetch (from Create vendor or List vendors)."
+    },
+    {
+      "key": "documentId",
+      "value": "1",
+      "description": "Id of a document (from the documents list of Get vendor)."
     }
   ],
   "item": [
@@ -107,6 +117,111 @@
           ],
           "path": [
             "vendors"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "List vendors",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Non-deleted vendors, 10 per page, newest first. 200 returns {items, page, page_size, total, total_pages}; a page past the end returns empty items. 422 returns field errors for a bad page, category, status or a search over 100 characters. Untick the parameters you do not need.",
+        "url": {
+          "raw": "{{baseUrl}}/vendors?page=1&search=acme",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "vendors"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1",
+              "description": "Optional, whole number of 1 or more. Default 1."
+            },
+            {
+              "key": "search",
+              "value": "acme",
+              "description": "Optional. Part of the name or email, any case. % and _ match literally. Max 100 characters."
+            },
+            {
+              "key": "category",
+              "value": "IT",
+              "description": "Optional: IT, Logistics, Manufacturing or Services (any case). Blank = all.",
+              "disabled": true
+            },
+            {
+              "key": "status",
+              "value": "Active",
+              "description": "Optional: Active or Inactive (any case). Blank = all.",
+              "disabled": true
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Get vendor",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "One vendor with its documents (ids and types, no file paths). 404 {\"error\": \"Vendor not found.\"} if it does not exist, is deleted, or the id is not a number.",
+        "url": {
+          "raw": "{{baseUrl}}/vendors/{{vendorId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "vendors",
+            "{{vendorId}}"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "View document",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "The document's file, shown inline (PDF, JPG or PNG). 404 {\"error\": \"Document not found.\"} if it does not exist, its vendor is deleted, or the file is missing.",
+        "url": {
+          "raw": "{{baseUrl}}/documents/{{documentId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "documents",
+            "{{documentId}}"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Download document",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Same file as View document, sent as an attachment (the browser saves it). download accepts 1 or true; anything else shows it inline.",
+        "url": {
+          "raw": "{{baseUrl}}/documents/{{documentId}}?download=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "documents",
+            "{{documentId}}"
+          ],
+          "query": [
+            {
+              "key": "download",
+              "value": "1"
+            }
           ]
         }
       },
