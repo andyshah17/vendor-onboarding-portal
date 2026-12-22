@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pymysql
 import pytest
 
 import app.vendors as vendors
@@ -26,6 +27,7 @@ from tests.test_vendors import (
     NOW,
     PDF,
     PNG,
+    count,
     files_on_disk,
     insert_vendor_row,
     valid_data,
@@ -444,6 +446,145 @@ def test_same_second_replace_of_the_same_document(db, make_conn, upload_dir):
     _, errors = edit(make_conn, upload_dir, v["id"], {"pan_card": PDF}, now=NOW)
     assert errors == {"pan_card": TRY_AGAIN}
     assert snapshot(db, upload_dir) == before
+
+
+# ---------------------------------------------------------------------------
+# Deadlock / lock-wait timeout: undo, then retry the whole call once
+# ---------------------------------------------------------------------------
+
+DEADLOCK = 1213
+LOCK_WAIT_TIMEOUT = 1205
+
+
+class _LockErrorCursor:
+    """Wraps a real cursor; its documents INSERT/UPDATE raises MySQL error
+    `code` while `state["left"]` > 0. That is where QA saw the real
+    deadlock, after the vendor row was written and a file was saved."""
+
+    def __init__(self, cur, code, state, upload_dir):
+        self._cur, self._code, self._state, self._dir = cur, code, state, upload_dir
+
+    def __enter__(self):
+        self._cur.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._cur.__exit__(*exc)
+
+    def execute(self, sql, args=None):
+        if self._state["left"] > 0 and (
+                sql.startswith("INSERT INTO documents") or sql.startswith("UPDATE documents")):
+            self._state["left"] -= 1
+            # What was on disk at the moment of the error: the new file.
+            self._state["files_at_error"].append(files_on_disk(self._dir))
+            raise pymysql.err.OperationalError(self._code, "simulated lock error")
+        return self._cur.execute(sql, args)
+
+    def __getattr__(self, name):
+        return getattr(self._cur, name)
+
+
+def lock_error_conn(make_conn, monkeypatch, upload_dir, code, times):
+    """A connection whose documents writes fail with `code` the first `times` times."""
+    conn = make_conn()
+    state = {"left": times, "files_at_error": []}
+    real_cursor = conn.cursor
+    monkeypatch.setattr(
+        conn, "cursor", lambda *a: _LockErrorCursor(real_cursor(*a), code, state, upload_dir)
+    )
+    return conn, state
+
+
+@pytest.mark.parametrize("code", [DEADLOCK, LOCK_WAIT_TIMEOUT])
+def test_create_retries_once_after_lock_error(db, make_conn, upload_dir, monkeypatch, code):
+    conn, state = lock_error_conn(make_conn, monkeypatch, upload_dir, code, times=1)
+    vendor, errors = create_vendor(conn, valid_data(), {"pan_card": PDF}, upload_dir, now=NOW)
+    assert errors == {}
+    assert state["left"] == 0
+    assert len(state["files_at_error"][0]) == 1  # the failed attempt had written its file
+    assert count(db, "vendors") == 1
+    # Only the retry's file is left, and it is the one the DB points at.
+    assert files_on_disk(upload_dir) == list(doc_rows(db, vendor["id"]).values())
+
+
+@pytest.mark.parametrize("code", [DEADLOCK, LOCK_WAIT_TIMEOUT])
+def test_create_lock_error_twice_raises_and_leaves_nothing(
+        db, make_conn, upload_dir, monkeypatch, code):
+    conn, state = lock_error_conn(make_conn, monkeypatch, upload_dir, code, times=3)
+    with pytest.raises(pymysql.err.OperationalError) as info:
+        create_vendor(conn, valid_data(), {"pan_card": PDF}, upload_dir, now=NOW)
+    assert info.value.args[0] == code
+    assert state["left"] == 1  # two attempts: retried once, not more
+    assert count(db, "vendors") == 0
+    assert count(db, "documents") == 0
+    assert files_on_disk(upload_dir) == []
+
+
+@pytest.mark.parametrize("code", [DEADLOCK, LOCK_WAIT_TIMEOUT])
+def test_edit_retries_once_after_lock_error(db, make_conn, upload_dir, monkeypatch, code):
+    v = make_vendor(make_conn, upload_dir)
+    old = doc_rows(db, v["id"])["PAN_CARD"]
+    conn, state = lock_error_conn(make_conn, monkeypatch, upload_dir, code, times=1)
+    vendor, errors = update_vendor(conn, v["id"], valid_data(name="Changed Name"),
+                                   {"pan_card": PNG}, upload_dir, now=LATER)
+    assert errors == {}
+    assert vendor["name"] == "Changed Name"
+    assert state["left"] == 0
+    assert len(state["files_at_error"][0]) == 2  # old card + the attempt's new one
+    new = doc_rows(db, v["id"])["PAN_CARD"]
+    assert new != old
+    # Old file deleted after the commit; the failed attempt's file is gone.
+    assert files_on_disk(upload_dir) == [new]
+
+
+@pytest.mark.parametrize("code", [DEADLOCK, LOCK_WAIT_TIMEOUT])
+def test_edit_lock_error_twice_raises_and_changes_nothing(
+        db, make_conn, upload_dir, monkeypatch, code):
+    v = make_vendor(make_conn, upload_dir, {"pan_card": PDF, "cancelled_cheque": PDF})
+    before = snapshot(db, upload_dir)
+    conn, state = lock_error_conn(make_conn, monkeypatch, upload_dir, code, times=3)
+    with pytest.raises(pymysql.err.OperationalError) as info:
+        update_vendor(conn, v["id"], valid_data(name="Changed Name"),
+                      {"pan_card": PNG, "cancelled_cheque": JPG}, upload_dir, now=LATER)
+    assert info.value.args[0] == code
+    assert state["left"] == 1
+    assert snapshot(db, upload_dir) == before
+
+
+def test_edit_retry_reruns_the_checks(db, make_conn, upload_dir, monkeypatch):
+    """The retry starts from scratch: if the email was taken meanwhile, the
+    retry reports it instead of trusting the first attempt's checks."""
+    v = make_vendor(make_conn, upload_dir)
+    before = snapshot(db, upload_dir)
+    conn, _ = lock_error_conn(make_conn, monkeypatch, upload_dir, DEADLOCK, times=1)
+    real_find = vendors.find_duplicates
+    calls = []
+
+    def taken_before_the_retry(conn, clean, exclude_id=None):
+        calls.append(1)
+        if len(calls) == 2:
+            # The first attempt was rolled back, so this insert does not
+            # wait on its lock: someone else registers the email now.
+            insert_vendor_row(db, email="new@x.example", pan="OTHER1234O")
+        return real_find(conn, clean, exclude_id=exclude_id)
+
+    monkeypatch.setattr(vendors, "find_duplicates", taken_before_the_retry)
+    vendor, errors = update_vendor(conn, v["id"], valid_data(email="new@x.example"),
+                                   {"pan_card": PNG}, upload_dir, now=LATER)
+    assert len(calls) == 2
+    assert vendor is None
+    assert errors == {"email": "This email is already registered."}
+    after_v, after_d, after_f = snapshot(db, upload_dir)
+    assert after_f == before[2]
+    assert after_d == before[1]
+
+
+def test_other_operational_errors_are_not_retried(db, make_conn, upload_dir, monkeypatch):
+    conn, state = lock_error_conn(make_conn, monkeypatch, upload_dir, 2013, times=2)
+    with pytest.raises(pymysql.err.OperationalError):  # 2013 = "lost connection"
+        create_vendor(conn, valid_data(), {"pan_card": PDF}, upload_dir, now=NOW)
+    assert state["left"] == 1  # one attempt only
+    assert files_on_disk(upload_dir) == []
 
 
 # ---------------------------------------------------------------------------

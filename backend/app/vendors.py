@@ -484,7 +484,23 @@ def create_vendor(
         (None, errors)  - nothing saved; {field: message}.
     Raises:
         Anything unexpected (DB down, disk error) after rolling back and
-        removing the files this call wrote.
+        removing the files this call wrote. A deadlock or lock wait
+        timeout is first retried once (see _retry_on_lock_error).
+    """
+    vendor_id, errors = _retry_on_lock_error(
+        conn, lambda: _create_attempt(conn, data, files, upload_dir, now)
+    )
+    if errors:
+        return None, errors
+    return get_vendor(conn, vendor_id), {}
+
+
+def _create_attempt(conn, data, files, upload_dir, now) -> tuple[int | None, dict[str, str]]:
+    """One try of create_vendor, up to and including the commit.
+
+    Returns (new vendor id, {}) or (None, errors). Everything is checked
+    again on each try: on a retry, someone may have taken the email
+    in between.
     """
     clean, errors = validate_vendor(data)
     checked = check_files(clean, errors, files)
@@ -520,21 +536,58 @@ def create_vendor(
             return None, {field: UNIQUE_FIELDS[field]}
         raise
 
-    return get_vendor(conn, vendor_id), {}
+    return vendor_id, {}
+
+
+# MySQL error numbers for "this transaction lost a race for a lock".
+_ER_LOCK_WAIT_TIMEOUT = 1205
+_ER_LOCK_DEADLOCK = 1213
+_LOCK_ERRORS = {_ER_LOCK_WAIT_TIMEOUT, _ER_LOCK_DEADLOCK}
+
+
+def _retry_on_lock_error(conn, attempt):
+    """Run attempt(); if MySQL reports a deadlock or a lock wait timeout,
+    run it ONCE more from the very start. A second one is raised.
+
+    InnoDB deadlocks are normal when requests run at the same time, and
+    MySQL's documented advice is simply to retry the transaction.
+
+    `attempt` must undo its own work before raising (roll back, delete
+    the files it wrote), as _create_attempt / _update_attempt do, and
+    must stop at the commit: nothing after a commit may be repeated.
+    """
+    for try_number in (1, 2):
+        try:
+            return attempt()
+        except pymysql.err.OperationalError as exc:
+            if exc.args[0] not in _LOCK_ERRORS:
+                raise
+            # A lock wait timeout ends only the statement, not the
+            # transaction, and it can come before the attempt's own undo
+            # (e.g. while waiting for the vendor row lock). Release it.
+            _rollback_quietly(conn)
+            if try_number == 2:
+                raise
+
+
+def _rollback_quietly(conn) -> None:
+    """Roll back, best effort: if the rollback itself fails (e.g. the
+    connection dropped), MySQL discards the unfinished transaction on its
+    own, and the caller's original error is the one worth reporting."""
+    try:
+        conn.rollback()
+    except Exception:
+        pass
 
 
 def _undo(conn, upload_dir: Path, saved: list[str]) -> None:
     """Roll back and delete the files this call wrote.
 
-    Each step is best effort: if the rollback itself fails (e.g. the
-    connection dropped), MySQL discards the unfinished transaction on its
-    own, and we still want the files gone. A file that cannot be deleted
-    is left rather than hiding the original error behind a new one.
+    Each step is best effort (see _rollback_quietly). A file that cannot
+    be deleted is left rather than hiding the original error behind a
+    new one.
     """
-    try:
-        conn.rollback()
-    except Exception:
-        pass
+    _rollback_quietly(conn)
     for name in saved:
         try:
             delete_file(upload_dir, name)
@@ -639,10 +692,10 @@ def update_vendor(
 
     Order (see CLAUDE.md, "Backend design"):
         1. Lock the vendor row (SELECT ... FOR UPDATE), then read its
-           documents (plain read). Locking FIRST means a second edit of the same
-           vendor waits for this one, so the rules below never look at
-           stale data, and two edits cannot both decide to delete the
-           same old file.
+           documents (plain read). Locking FIRST means a second edit of
+           the same vendor waits for this one, so the rules below never
+           look at stale data, and two edits cannot both decide to
+           delete the same old file.
         2. Validate fields, files, edit rules, duplicates. Any error:
            roll back (releases the lock), nothing written.
         3. Same transaction: UPDATE the vendor, save each new file, point
@@ -651,6 +704,34 @@ def update_vendor(
         4. Only AFTER the commit: delete the replaced files and the
            cleared certificate's file. Before the commit they are still
            what the DB points at; a failed transaction must leave them.
+    Steps 1-3 are retried once on a deadlock or lock wait timeout (see
+    _retry_on_lock_error); step 4 runs once, after the commit.
+    """
+    to_delete, errors = _retry_on_lock_error(
+        conn, lambda: _update_attempt(conn, vendor_id, data, files, upload_dir, now)
+    )
+    if errors:
+        return None, errors
+
+    for name in to_delete:
+        try:
+            delete_file(upload_dir, name)
+        except (OSError, ValueError):
+            # The edit IS saved; failing the request now would tell the
+            # admin it was not. The old file stays on disk as a stray,
+            # unused file (known limit: nothing cleans strays up yet).
+            pass
+
+    return get_vendor(conn, vendor_id), {}
+
+
+def _update_attempt(
+    conn, vendor_id, data, files, upload_dir, now
+) -> tuple[list[str], dict[str, str]]:
+    """One try of update_vendor, steps 1-3 (up to and including the commit).
+
+    Returns (old files to delete now that the commit is done, {}) or
+    ([], errors). Everything is read and checked again on each try.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -686,7 +767,7 @@ def update_vendor(
     errors.update(find_duplicates(conn, clean, exclude_id=vendor_id))
     if errors:
         conn.rollback()
-        return None, errors
+        return [], errors
 
     now = now or datetime.now()
     saved: list[str] = []      # new files written by this call
@@ -708,7 +789,7 @@ def update_vendor(
                     )
                 except FileExistsError:
                     _undo(conn, upload_dir, saved)
-                    return None, {field: TRY_AGAIN}
+                    return [], {field: TRY_AGAIN}
                 saved.append(name)
                 if doc_type in on_file:
                     cur.execute(
@@ -736,19 +817,10 @@ def update_vendor(
         _undo(conn, upload_dir, saved)
         field = _duplicate_field(exc)
         if field is not None:
-            return None, {field: UNIQUE_FIELDS[field]}
+            return [], {field: UNIQUE_FIELDS[field]}
         raise
 
-    for name in to_delete:
-        try:
-            delete_file(upload_dir, name)
-        except (OSError, ValueError):
-            # The edit IS saved; failing the request now would tell the
-            # admin it was not. The old file stays on disk as a stray,
-            # unused file (known limit: nothing cleans strays up yet).
-            pass
-
-    return get_vendor(conn, vendor_id), {}
+    return to_delete, {}
 
 
 # ---------------------------------------------------------------------------
