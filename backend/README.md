@@ -69,11 +69,25 @@ To use a settings file somewhere else, set `VENDOR_PORTAL_ENV_FILE` to its
 path. Real environment variables override values from the file.
 
 Postman: import `postman/vendor-portal.postman_collection.json`. The
-`baseUrl` variable defaults to `http://localhost:8000`.
+`baseUrl` variable defaults to `http://localhost:8000`; set `vendorId` and
+`documentId` to ids returned by Create vendor.
+
+## Endpoints
+
+| Method and path | What it does |
+|-----------------|--------------|
+| `POST /vendors` | Register a vendor with its documents (multipart form). 201 + vendor, or 422 field errors. |
+| `GET /vendors?page=&search=&category=&status=` | Non-deleted vendors, 10 per page, newest first; search by part of name or email. 422 for a bad parameter. |
+| `GET /vendors/{id}` | One vendor with its documents. 404 if missing or deleted. |
+| `GET /documents/{id}` | The document's file, shown inline; add `?download=1` to save it instead. 404 if missing, its vendor is deleted, or the file is gone. |
+
+Errors: 422 is always `{"errors": {field: message}}`, 404 is
+`{"error": message}`. Responses never contain file paths or the
+`is_deleted` / `deleted_at` columns.
 
 ## Tests need MySQL
 
-The tests in `test_vendors.py` and `test_api_vendors.py` use a separate
+The MySQL tests (`test_vendors*.py`, `test_api_*.py`) use a separate
 database, `vendor_portal_test` (the `TEST_DB_NAME` setting). They rebuild
 its tables from `schema.sql` at the start of each run and empty them
 between tests, so they never touch `vendor_portal`. As a safety check, the

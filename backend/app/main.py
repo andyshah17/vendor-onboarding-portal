@@ -4,7 +4,8 @@ The FastAPI app: HTTP in, HTTP out. The rules live elsewhere.
 Each route only:
     1. turns the request into plain Python (a dict of text, bytes per file),
     2. calls the framework-neutral function (app/vendors.py),
-    3. turns the result into a response: 201 + vendor, or 422 + errors.
+    3. turns the result into a response: 200/201 + data, 422 + errors,
+       or 404 + {"error": "... not found."}.
 
 Run it from backend/:   uvicorn app.main:app --reload
 Interactive docs then at http://localhost:8000/docs
@@ -21,12 +22,19 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.config import Settings, load_settings
 from app.db import get_connection
 from app.files import MAX_FILE_SIZE
-from app.vendors import create_vendor
+from app.vendors import (
+    create_vendor,
+    find_document_file,
+    get_vendor,
+    list_vendors,
+    parse_id,
+    validate_list_params,
+)
 
 
 @lru_cache
@@ -155,3 +163,72 @@ def create_vendor_route(
     if errors:
         return JSONResponse(status_code=422, content={"errors": errors})
     return vendor
+
+
+@app.get("/vendors")
+def list_vendors_route(
+    # Optional strings for the same reason as the form fields above: our
+    # validate_list_params decides, so "page=abc" gets our message.
+    page: str | None = None,
+    search: str | None = None,
+    category: str | None = None,
+    status: str | None = None,
+    conn=Depends(get_db),
+):
+    clean, errors = validate_list_params(
+        {"page": page, "search": search, "category": category, "status": status}
+    )
+    if errors:
+        return JSONResponse(status_code=422, content={"errors": errors})
+    return list_vendors(conn, clean["page"], clean["search"], clean["category"], clean["status"])
+
+
+VENDOR_NOT_FOUND = {"error": "Vendor not found."}
+DOCUMENT_NOT_FOUND = {"error": "Document not found."}
+
+
+# The id is taken as text, not `int`: with `int`, FastAPI would answer
+# "/vendors/abc" with its own 422 shape. An id that is not a number
+# cannot exist, so it gets the same 404 as any other missing vendor.
+@app.get("/vendors/{vendor_id}")
+def get_vendor_route(vendor_id: str, conn=Depends(get_db)):
+    vid = parse_id(vendor_id)
+    vendor = get_vendor(conn, vid) if vid is not None else None
+    if vendor is None:
+        return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
+    return vendor
+
+
+# Values of ?download= that mean "save it" rather than "show it".
+_DOWNLOAD_FLAGS = {"1", "true"}
+
+
+@app.get("/documents/{document_id}")
+def get_document_route(
+    document_id: str,
+    download: str | None = None,
+    conn=Depends(get_db),
+    upload_dir: Path = Depends(get_upload_dir),
+):
+    """Serve one document's file, by document id (never by path).
+
+    inline (default): the browser shows the PDF/image in the tab.
+    ?download=1 or ?download=true: the browser saves it instead.
+
+    X-Content-Type-Options: nosniff tells the browser to trust our
+    Content-Type and not guess from the bytes, so a file that is not
+    really a PDF/image can never be run as a page or a script.
+    """
+    did = parse_id(document_id)
+    found = find_document_file(conn, upload_dir, did) if did is not None else None
+    if found is None:
+        return JSONResponse(status_code=404, content=DOCUMENT_NOT_FOUND)
+    path, media_type, filename = found
+    disposition = "attachment" if (download or "").lower() in _DOWNLOAD_FLAGS else "inline"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=filename,
+        content_disposition_type=disposition,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )

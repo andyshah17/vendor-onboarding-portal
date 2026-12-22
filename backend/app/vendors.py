@@ -1,5 +1,5 @@
 """
-Vendor operations that need the database: create (more to come).
+Vendor operations that need the database: create, read, list (more to come).
 
 Plain Python on purpose, like validation.py and files.py: no FastAPI.
 The API route only turns HTTP into a dict + bytes, calls these
@@ -29,6 +29,7 @@ user input never becomes part of the SQL text.
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime
 from pathlib import Path
@@ -36,8 +37,8 @@ from typing import Any
 
 import pymysql
 
-from app.files import check_file, delete_file, make_filename, save_file
-from app.validation import validate_vendor
+from app.files import check_file, delete_file, make_filename, resolve_upload_path, save_file
+from app.validation import CATEGORIES, STATUSES, _pick_choice, validate_vendor
 
 # Form field name -> documents.doc_type. The order here is the order the
 # files are saved and the documents are listed in the result.
@@ -198,6 +199,242 @@ def get_vendor(conn, vendor_id: int) -> dict[str, Any] | None:
     vendor = {key: _iso(value) for key, value in row.items()}
     vendor["documents"] = [{key: _iso(value) for key, value in d.items()} for d in docs]
     return vendor
+
+
+# ---------------------------------------------------------------------------
+# Ids from the URL
+# ---------------------------------------------------------------------------
+
+# vendors.id and documents.id are INT UNSIGNED in schema.sql.
+_MAX_ID = 4294967295
+_MAX_ID_DIGITS = len(str(_MAX_ID))  # 10
+_ASCII_DIGITS_RE = re.compile(r"[0-9]+")
+
+
+def parse_id(raw: str) -> int | None:
+    """"42" -> 42; anything that cannot be a row id -> None.
+
+    The routes take the id as text and use this, so "abc" in the URL is
+    simply "not found" (404) instead of FastAPI's own 422 shape.
+
+    Only ASCII digits: Python's int() also accepts " 7", "+7" and digits
+    from other scripts (e.g. Arabic-Indic digits), which are not ids.
+    Values above the column's maximum can never match a row, so they are
+    rejected here rather than sent to MySQL.
+    """
+    if not isinstance(raw, str) or not _ASCII_DIGITS_RE.fullmatch(raw):
+        return None
+    digits = raw.lstrip("0")
+    # Python's int() refuses strings over 4300 digits, and an INT UNSIGNED
+    # id has at most 10, so anything longer is "not found" without int().
+    if len(digits) > _MAX_ID_DIGITS:
+        return None
+    value = int(digits or "0")
+    return value if 1 <= value <= _MAX_ID else None
+
+
+# ---------------------------------------------------------------------------
+# List
+# ---------------------------------------------------------------------------
+
+PAGE_SIZE = 10
+PAGE_MAX_DIGITS = 100
+SEARCH_MAX_LENGTH = 100
+
+PAGE_ERROR = "Page must be a whole number of 1 or more."
+SEARCH_TOO_LONG = f"Search must be {SEARCH_MAX_LENGTH} characters or fewer."
+# Same wording as validation.py uses for the vendor form.
+CATEGORY_ERROR = "Category must be one of: " + ", ".join(CATEGORIES) + "."
+STATUS_ERROR = "Status must be Active or Inactive."
+
+
+def validate_list_params(raw: dict[str, str | None]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Check the list page's query parameters.
+
+    Args:
+        raw: {"page", "search", "category", "status"} as the URL gave
+             them (text), missing keys or None = not given.
+
+    Returns:
+        (clean, errors) like validate_vendor. clean always has all four
+        keys: page (int, default 1) and the rest (str or None = no filter).
+
+    Rules:
+        page     - ASCII digits only, 1 or more, at most 100 digits after
+                   leading zeros. Not trimmed: " 2" is an
+                   error, so a broken link shows up instead of half-working.
+        search   - trimmed; blank = no filter; max 100 characters (a
+                   search box needs no more, and it caps the work per query).
+        category - matched ignoring case, returned in official spelling
+        status     (same helper as the vendor form); blank = no filter.
+    """
+    clean: dict[str, Any] = {"page": 1, "search": None, "category": None, "status": None}
+    errors: dict[str, str] = {}
+
+    page = raw.get("page")
+    if page is not None:
+        digits = page.lstrip("0")
+        # Python's int() refuses strings over 4300 digits, so cap the length
+        # first; 100 digits is far past any real page and still just "empty".
+        if _ASCII_DIGITS_RE.fullmatch(page) and 0 < len(digits) <= PAGE_MAX_DIGITS:
+            clean["page"] = int(digits)
+        else:
+            errors["page"] = PAGE_ERROR
+
+    search = (raw.get("search") or "").strip()
+    if len(search) > SEARCH_MAX_LENGTH:
+        errors["search"] = SEARCH_TOO_LONG
+    elif search:
+        clean["search"] = search
+
+    for field, choices, message in (
+        ("category", CATEGORIES, CATEGORY_ERROR),
+        ("status", STATUSES, STATUS_ERROR),
+    ):
+        value = (raw.get(field) or "").strip()
+        if not value:
+            continue
+        picked = _pick_choice(value, choices)
+        if picked is None:
+            errors[field] = message
+        else:
+            clean[field] = picked
+
+    return clean, errors
+
+
+def _like_contains(text: str) -> str:
+    """Build a LIKE pattern meaning "contains `text`, literally".
+
+    In LIKE, "%" means "anything" and "_" means "any one character", so a
+    search for "100%" would match "1000". Putting a backslash before each
+    of them (and before a backslash itself, done FIRST so the added ones
+    are not doubled) makes them plain characters. The SQL says
+    ESCAPE '\\' so this does not depend on the server's default.
+    """
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def list_vendors(
+    conn,
+    page: int,
+    search: str | None,
+    category: str | None,
+    status: str | None,
+) -> dict[str, Any]:
+    """One page of non-deleted vendors, newest first.
+
+    Args are already checked by validate_list_params (official spelling
+    for category/status, page >= 1).
+
+    Returns:
+        {"items": [...], "page", "page_size", "total", "total_pages"}.
+        Items have the same fields as get_vendor() minus "documents" (the
+        list does not need them, and it saves a query per row).
+        A page past the end gives items [] - not an error, so a page that
+        became empty after a delete just shows "no results".
+
+    Order: created_at DESC, then id DESC. created_at has whole seconds, so
+    vendors added in the same second need the id to keep a stable order
+    (otherwise one could show up on two pages, or on none).
+
+    Search: name OR email contains the text. Case is ignored by the
+    columns' collation (utf8mb4_0900_ai_ci), not by LOWER(), which keeps
+    it simple. The leading "%" means the index cannot help, which is fine
+    for an admin list of this size.
+    """
+    # WHERE parts are fixed text written here; user values go in `args`.
+    where = ["is_deleted = FALSE"]
+    args: list[Any] = []
+    if search:
+        pattern = _like_contains(search)
+        where.append(r"(name LIKE %s ESCAPE '\\' OR email LIKE %s ESCAPE '\\')")
+        args += [pattern, pattern]
+    if category:
+        where.append("category = %s")
+        args.append(category)
+    if status:
+        where.append("status = %s")
+        args.append(status)
+    where_sql = " AND ".join(where)
+
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT COUNT(*) AS n FROM vendors WHERE {where_sql}", args)
+        total = cur.fetchone()["n"]
+        offset = (page - 1) * PAGE_SIZE
+        rows: list[dict[str, Any]] = []
+        # Past the end: skip the query. This also keeps an absurd page
+        # number from becoming an OFFSET too big for MySQL.
+        if offset < total:
+            cur.execute(
+                f"SELECT {', '.join(_PUBLIC_VENDOR_COLUMNS)} FROM vendors"
+                f" WHERE {where_sql}"
+                " ORDER BY created_at DESC, id DESC"
+                " LIMIT %s OFFSET %s",
+                args + [PAGE_SIZE, offset],
+            )
+            rows = cur.fetchall()
+    # End the read transaction so the connection holds no snapshot.
+    conn.rollback()
+
+    return {
+        "items": [{key: _iso(value) for key, value in row.items()} for row in rows],
+        "page": page,
+        "page_size": PAGE_SIZE,
+        "total": total,
+        "total_pages": math.ceil(total / PAGE_SIZE),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Documents
+# ---------------------------------------------------------------------------
+
+# Stored extension -> Content-Type. Our files only ever get these three
+# extensions (files.py names them from the detected type).
+MEDIA_TYPES = {
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+}
+
+
+def find_document_file(conn, upload_dir: Path, document_id: int) -> tuple[Path, str, str] | None:
+    """Where a document's file is, to serve it: (full path, media type, filename).
+
+    None ("not found") when:
+        * there is no such document,
+        * its vendor is soft-deleted (their files stay on disk but are
+          not served - decision in CLAUDE.md),
+        * the stored path leaves the uploads folder (resolve_upload_path
+          says no) - a bad DB value must never expose other files,
+        * the file is not on disk (or is a folder),
+        * the extension is not one we create. We never serve a type we
+          did not check on upload, e.g. an .html file someone put there.
+    All of these look the same to the caller on purpose: a 404 that does
+    not tell an outsider which check failed.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT d.file_path FROM documents d"
+            " JOIN vendors v ON v.id = d.vendor_id"
+            " WHERE d.id = %s AND v.is_deleted = FALSE",
+            (document_id,),
+        )
+        row = cur.fetchone()
+    conn.rollback()
+    if row is None:
+        return None
+
+    try:
+        path = resolve_upload_path(upload_dir, row["file_path"])
+    except ValueError:
+        return None
+    media_type = MEDIA_TYPES.get(path.suffix.lstrip(".").lower())
+    if media_type is None or not path.is_file():
+        return None
+    return path, media_type, path.name
 
 
 # ---------------------------------------------------------------------------
