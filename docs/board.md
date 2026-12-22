@@ -6,7 +6,6 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T4 | List endpoint: pagination, search, filters | backend-dev | | | Includes GET /vendors/{id} and GET /documents/{id} (view/download). |
 | T5 | Update and delete endpoints | backend-dev | | | |
 | T6 | React frontend | frontend-dev | | | |
 | T7 | README, screenshots, demo prep | Dhruv | | | |
@@ -26,7 +25,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev | `claude/T3-create-vendor` | | POST /vendors + Postman collection started. QA PASS first round, 643 passed / 2 skipped. Waiting for Gate 2. GET /documents/{id} moved to T4. |
+| T4 | List endpoint: pagination, search, filters | backend-dev | `claude/T4-read-endpoints` | | GET /vendors (page/search/filters), GET /vendors/{id}, GET /documents/{id} (view/download). QA round 1 FAIL (5 cases: ids/pages over Python's 4300-digit int limit gave 500), fixed in 8082d45; QA round 2 PASS, 1030 passed / 2 skipped. Waiting for Gate 2. |
 
 ## Done
 
@@ -34,8 +33,15 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 |---|---|---|---|---|---|
 | T1 | Update local DB for unique GST (`ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);`) if created before 22 Dec | Dhruv | | | Checked 2026-12-22: uq_vendors_gst present on vendor_portal. |
 | T2 | File-handling module: MIME/size check, naming, save/delete, with tests (pilot) | backend-dev | `claude/T2-file-handling` | 8 | QA round 1 FAIL (6 Windows filename cases), fixed in 2fff8d8; QA round 2 PASS, 466 passed / 2 skipped. Merged 2026-12-22. |
+| T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev | `claude/T3-create-vendor` | 9 | POST /vendors + Postman collection started. QA PASS first round, 643 passed / 2 skipped. GET /documents/{id} moved to T4. Merged 2026-12-22. |
 
 ## Standups
+
+### 2026-12-22 (night)
+
+- **Done since last standup:** PR 9 (T3) merged. T4 built by backend-dev; QA found 5 long-number crashes, developer fixed them, QA round 2 passed. Dhruv decided search ignores accents.
+- **Doing next:** Gate 2 and PR for T4, then T5 (update and delete).
+- **Blocked:** nothing.
 
 ### 2026-12-22 (evening)
 
