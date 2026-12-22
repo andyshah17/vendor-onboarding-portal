@@ -91,19 +91,36 @@ export default function VendorListPage() {
     return () => clearTimeout(searchTimer.current)
   }, [])
 
+  // The search value this page itself last put in the URL (see applySearch).
+  const appliedSearch = useRef(null)
+
+  // When the URL's search changes from outside (Back/Forward, a link),
+  // drop any search still waiting for the typing pause: the box now shows
+  // the URL's value, so applying the old typed text a moment later would
+  // undo the user's Back. A change this page made itself is left alone,
+  // in case the user has already typed the next letter.
+  useEffect(() => {
+    if (urlSearch !== appliedSearch.current) clearTimeout(searchTimer.current)
+    appliedSearch.current = null
+  }, [urlSearch])
+
   /**
    * Change some query params. `changes` maps a name to its new value;
    * '' or null removes it. Any change other than the page itself goes back
    * to page 1, since page 4 of the old results means nothing for new ones.
    */
   function updateParams(changes) {
-    const next = new URLSearchParams(searchParams)
-    for (const [key, value] of Object.entries(changes)) {
-      if (value === '' || value === null || value === undefined) next.delete(key)
-      else next.set(key, String(value))
-    }
-    if (!('page' in changes)) next.delete('page')
-    setSearchParams(next)
+    // The function form: React Router hands us the params to start from,
+    // instead of this render's `searchParams` being copied.
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === '' || value === null || value === undefined) next.delete(key)
+        else next.set(key, String(value))
+      }
+      if (!('page' in changes)) next.delete('page')
+      return next
+    })
   }
 
   function applySearch(text) {
@@ -111,8 +128,26 @@ export default function VendorListPage() {
     const trimmed = text.trim()
     // Nothing new to search for: do not reset the page or add history.
     if (trimmed === urlSearch) return
+    appliedSearch.current = trimmed
     updateParams({ search: trimmed })
   }
+
+  // "Stale closure": every render makes brand-new copies of the functions
+  // above, and each copy remembers the values of the render it came from
+  // (urlSearch, searchParams, setSearchParams). The search timer waits
+  // 300 ms; if the user picks a category in that time, the page renders
+  // again, but the timer still holds the OLD applySearch, which only knows
+  // the old URL, and its update wiped the new category.
+  // Fix: the timer looks up the newest applySearch in this ref when it
+  // fires. The ref is refreshed after every render (the effect has no
+  // dependency list, so it runs each time).
+  // Note: the function form of setSearchParams alone is not enough here,
+  // because React Router fills in `current` from the render that the old
+  // setSearchParams came from.
+  const latestApplySearch = useRef(applySearch)
+  useEffect(() => {
+    latestApplySearch.current = applySearch
+  })
 
   function handleSearchChange(event) {
     const text = event.target.value
@@ -120,7 +155,7 @@ export default function VendorListPage() {
     // Debounce: restart the timer on every keystroke; only the last one
     // (after SEARCH_DELAY_MS of quiet) actually searches.
     clearTimeout(searchTimer.current)
-    searchTimer.current = setTimeout(() => applySearch(text), SEARCH_DELAY_MS)
+    searchTimer.current = setTimeout(() => latestApplySearch.current(text), SEARCH_DELAY_MS)
   }
 
   function handleSearchSubmit(event) {
@@ -265,7 +300,9 @@ function ListBody({ result, loading, hasFilters, onClearFilters, onPageChange, f
 
   return (
     <div className={loading ? 'list-results is-loading' : 'list-results'} aria-busy={loading}>
-      <p className="result-count">{countVendors(total)}</p>
+      {/* api.js lets a missing total or total_pages through (only a wrong
+          type is refused), so leave out what we cannot show. */}
+      {typeof total === 'number' && <p className="result-count">{countVendors(total)}</p>}
 
       {/* The wrapper scrolls sideways on narrow screens instead of squeezing the columns. */}
       <div className="table-scroll">
@@ -294,7 +331,7 @@ function ListBody({ result, loading, hasFilters, onClearFilters, onPageChange, f
                 <td>{vendor.category}</td>
                 <td>{vendor.city}</td>
                 <td>
-                  <span className={`badge badge-${vendor.status.toLowerCase()}`}>{vendor.status}</span>
+                  <StatusBadge status={vendor.status} />
                 </td>
                 <td>{formatDate(vendor.created_at)}</td>
               </tr>
@@ -303,7 +340,7 @@ function ListBody({ result, loading, hasFilters, onClearFilters, onPageChange, f
         </table>
       </div>
 
-      {totalPages > 0 && (
+      {typeof page === 'number' && typeof totalPages === 'number' && totalPages > 0 && (
         <nav className="pagination" aria-label="Pagination">
           <button type="button" className="button" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
             Prev
@@ -323,6 +360,13 @@ function ListBody({ result, loading, hasFilters, onClearFilters, onPageChange, f
       )}
     </div>
   )
+}
+
+// The coloured status label. A missing status (null from a bad row) shows
+// as an empty grey badge rather than crashing the whole table.
+function StatusBadge({ status }) {
+  const text = typeof status === 'string' ? status : ''
+  return <span className={text ? `badge badge-${text.toLowerCase()}` : 'badge'}>{text}</span>
 }
 
 // Field messages from a 422 (e.g. "?page=abc"), or the single friendly

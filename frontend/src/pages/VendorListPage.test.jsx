@@ -1,9 +1,10 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { AppRoutes } from '../App'
-import { NETWORK_ERROR } from '../api'
+import { SEARCH_DELAY_MS } from './VendorListPage'
+import { BAD_ANSWER_ERROR, NETWORK_ERROR } from '../api'
 import { jsonResponse, listPage, mockFetch, vendor } from '../test/fetchMock'
 
 // Shows the current URL on the page, so tests can check what the page did
@@ -13,14 +14,27 @@ function LocationDisplay() {
   return <div data-testid="location">{location.pathname + location.search}</div>
 }
 
+// A Back button for the MemoryRouter history (it has no browser buttons).
+function BackButton() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      test-back
+    </button>
+  )
+}
+
 function renderAt(url) {
   return render(
     <MemoryRouter initialEntries={[url]}>
       <AppRoutes />
       <LocationDisplay />
+      <BackButton />
     </MemoryRouter>,
   )
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const currentUrl = () => screen.getByTestId('location').textContent
 
@@ -174,6 +188,43 @@ describe('VendorListPage: search', () => {
   })
 })
 
+describe('VendorListPage: search while the pause is still running', () => {
+  it('a status picked during the pause is kept when the search is applied', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors?category=IT')
+    await screen.findByText('1 vendor')
+
+    await user.type(screen.getByLabelText('Search'), 'zz')
+    await user.selectOptions(screen.getByLabelText('Status'), 'Active')
+    await sleep(SEARCH_DELAY_MS + 200)
+
+    expect(currentUrl()).toBe('/vendors?category=IT&status=Active&search=zz')
+    await waitFor(() =>
+      expect(lastRequestParams(fetchMock)).toEqual({ category: 'IT', status: 'Active', search: 'zz' }),
+    )
+  })
+
+  it('Back during the pause cancels the typed search instead of applying it later', async () => {
+    const user = userEvent.setup()
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors')
+    await screen.findByText('1 vendor')
+    const box = screen.getByLabelText('Search')
+
+    await user.type(box, 'one{Enter}')
+    expect(currentUrl()).toBe('/vendors?search=one')
+
+    await user.type(box, 'X')
+    await user.click(screen.getByRole('button', { name: 'test-back' }))
+    expect(currentUrl()).toBe('/vendors')
+    expect(box).toHaveValue('')
+
+    await sleep(SEARCH_DELAY_MS + 200)
+    expect(currentUrl()).toBe('/vendors')
+  })
+})
+
 describe('VendorListPage: filters', () => {
   it('sends the official category and status values and resets the page', async () => {
     const user = userEvent.setup()
@@ -322,5 +373,26 @@ describe('VendorListPage: empty and error states', () => {
     mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
     renderAt('/vendors')
     expect(await screen.findByRole('alert')).toHaveTextContent(NETWORK_ERROR)
+  })
+
+  it('shows the friendly message for a 200 body it cannot read, and keeps the page', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ total: 3 })))
+    renderAt('/vendors')
+    expect(await screen.findByRole('alert')).toHaveTextContent(BAD_ANSWER_ERROR)
+    expect(screen.getByRole('heading', { name: 'Vendors' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Search')).toBeInTheDocument()
+  })
+
+  it('a vendor with no status still renders its row', async () => {
+    mockFetch(() =>
+      Promise.resolve(
+        jsonResponse(
+          listPage([vendor({ name: 'No status', status: null }), vendor({ name: 'Undefined status', status: undefined })]),
+        ),
+      ),
+    )
+    renderAt('/vendors')
+    expect(await screen.findByText('No status')).toBeInTheDocument()
+    expect(screen.getByText('Undefined status')).toBeInTheDocument()
   })
 })
