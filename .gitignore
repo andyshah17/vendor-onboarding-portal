@@ -29,6 +29,9 @@ pnpm-debug.log*
 backend/uploads/
 uploads/
 
+# ---------- Local-only reference files (never commit) ----------
+private/
+
 # ---------- Editors / OS ----------
 .vscode/
 .idea/
