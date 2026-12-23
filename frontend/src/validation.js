@@ -280,6 +280,20 @@ export function checkFile(file) {
   return null
 }
 
+// Each chosen file on its own (empty, too big, wrong type), as
+// _check_uploads in vendors.py. Shared by create and edit, so both give
+// the same messages. Returns {field: message}.
+function checkChosenFiles(files) {
+  const errors = {}
+  for (const field of FILE_FIELDS) {
+    const file = files[field]
+    if (!file) continue
+    const problem = checkFile(file)
+    if (problem) errors[field] = problem
+  }
+  return errors
+}
+
 /**
  * Check the chosen files and the rules that tie them to the fields.
  *   files      - {pan_card, gst_certificate, cancelled_cheque}: a File, or
@@ -288,13 +302,7 @@ export function checkFile(file) {
  * Returns {field: message} for every problem; {} when all is fine.
  */
 export function validateFiles(files, gstNumberEntered) {
-  const errors = {}
-  for (const field of FILE_FIELDS) {
-    const file = files[field]
-    if (!file) continue
-    const problem = checkFile(file)
-    if (problem) errors[field] = problem
-  }
+  const errors = checkChosenFiles(files)
 
   if (!files.pan_card) errors.pan_card = FILE_MESSAGES.panRequired
 
@@ -304,5 +312,73 @@ export function validateFiles(files, gstNumberEntered) {
     // Same decision as the backend: no certificate without a number.
     errors.gst_certificate = FILE_MESSAGES.gstCertWithoutNumber
   }
+  return errors
+}
+
+// ---------------------------------------------------------------------------
+// Files on an edit (copy of check_edit_files in backend/app/vendors.py)
+//
+// Why edit differs from create: on create nothing is on file yet, so the
+// PAN card (and the certificate, with a GST number) must be chosen. On an
+// edit the vendor already has documents, and a document left empty keeps
+// the one on file. A file is only needed when the one on file would no
+// longer match: a NEW PAN number needs a new PAN card, a NEW GST number a
+// new certificate, because the old copy shows the old number.
+// ---------------------------------------------------------------------------
+
+// Only an edit can say these (PAN_CARD_NEW_NUMBER and GST_CERT_NEW_NUMBER
+// in vendors.py); the other messages are the ones in FILE_MESSAGES.
+export const EDIT_FILE_MESSAGES = {
+  panCardNewNumber: 'Upload the PAN card copy for the new PAN number.',
+  gstCertNewNumber: 'Upload the GST certificate for the new GST number.',
+}
+
+/**
+ * Check the chosen files of an edit, for the vendor as it will be after Save.
+ *   files   - {pan_card, gst_certificate, cancelled_cheque}: a File or null
+ *   result  - what validateVendor returned for the typed values ({clean, errors})
+ *   current - {pan_number, gst_number} as stored (gst_number may be null)
+ *   onFile  - a Set of the doc_types on file, e.g. new Set(['PAN_CARD'])
+ * Returns {field: message} for every problem; {} when all is fine.
+ *
+ * "New" compares CLEANED values, like the backend: "abcde1234f" is the
+ * same PAN as the stored "ABCDE1234F".
+ */
+export function validateEditFiles(files, result, current, onFile) {
+  const { clean, errors: fieldErrors } = result
+  const errors = checkChosenFiles(files)
+
+  // PAN card. An invalid PAN is not in `clean` (undefined), so it does
+  // not count as "new" yet: its own field error comes first.
+  const pan = clean.pan_number
+  if (!files.pan_card) {
+    if (pan !== undefined && pan !== current.pan_number) errors.pan_card = EDIT_FILE_MESSAGES.panCardNewNumber
+    else if (!onFile.has('PAN_CARD')) {
+      // Should not happen (create requires one), but every vendor must
+      // keep a PAN card.
+      errors.pan_card = FILE_MESSAGES.panRequired
+    }
+  }
+
+  // GST certificate. clean.gst_number is the valid number, null when the
+  // box is blank, and undefined when an invalid number was typed.
+  const gst = clean.gst_number
+  const hasCert = Boolean(files.gst_certificate)
+  if (gst !== null && gst !== undefined) {
+    if (!hasCert) {
+      if (gst !== current.gst_number) errors.gst_certificate = EDIT_FILE_MESSAGES.gstCertNewNumber
+      else if (!onFile.has('GST_CERTIFICATE')) errors.gst_certificate = FILE_MESSAGES.gstCertRequired
+    }
+  } else if ('gst_number' in fieldErrors) {
+    // An invalid GST number: we cannot tell yet if it is new. Ask for a
+    // certificate only if there is none at all, as create would.
+    if (!hasCert && !onFile.has('GST_CERTIFICATE')) errors.gst_certificate = FILE_MESSAGES.gstCertRequired
+  } else if (hasCert && !errors.gst_certificate) {
+    // No GST number: a certificate is rejected, as on create. The one on
+    // file (if any) is deleted by the backend after the save.
+    errors.gst_certificate = FILE_MESSAGES.gstCertWithoutNumber
+  }
+
+  // The cancelled cheque is always optional: chosen means add or replace.
   return errors
 }

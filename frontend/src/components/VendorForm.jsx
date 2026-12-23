@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { documentUrl } from '../api'
 import { CATEGORIES, STATUSES } from '../choices'
-import { cleanText, gstEntered, validateFiles, validateVendor } from '../validation'
+import { formatDate } from '../format'
+import { cleanText, gstEntered, validateEditFiles, validateFiles, validateVendor } from '../validation'
 
 // Every field, in the order it appears on screen. Used to find "the first
 // field with an error" and to order the error summary.
@@ -38,6 +40,12 @@ const EMPTY_VENDOR = {
 
 const NO_FILES = { pan_card: null, gst_certificate: null, cancelled_cheque: null }
 
+// Which file input belongs to which stored document type (schema.sql doc_type).
+const DOC_TYPES = { pan_card: 'PAN_CARD', gst_certificate: 'GST_CERTIFICATE', cancelled_cheque: 'CANCELLED_CHEQUE' }
+
+const KEEP_FILE_HINT = 'Leave empty to keep the current file.'
+const GST_DELETE_NOTE = 'Saving will delete the GST certificate on file.'
+
 // The id of a field's input, and of its hint and error text. The hint and
 // the error are tied to the input with aria-describedby, so a screen
 // reader reads them out when the input gets focus.
@@ -60,6 +68,13 @@ const inputId = (field) => `vendor-${field.replaceAll('_', '-')}`
  *   submitLabel    - text on the Save button ("Save")
  *   submittingLabel - text while submitting ("Saving…")
  *   cancelTo       - where Cancel goes
+ *   existing       - edit only: {pan_number, gst_number, documents} as
+ *                    stored. Leave it out for a new vendor.
+ *
+ * One form, two pages: the create page leaves `existing` out, the edit
+ * page passes the stored vendor in. Only the file rules and the notes
+ * about files on file change with it; every field, check and message is
+ * written once, so "Add" and "Edit" cannot drift apart.
  */
 export default function VendorForm({
   initialValues,
@@ -69,6 +84,7 @@ export default function VendorForm({
   submitLabel = 'Save',
   submittingLabel = 'Saving…',
   cancelTo = '/vendors',
+  existing = null,
 }) {
   // "Controlled" inputs: React holds each text value in state and the
   // input always shows that state (value={values.name}); every keystroke
@@ -99,6 +115,19 @@ export default function VendorForm({
   // the admin straight to the first field with an error.
   const inputs = useRef({})
   const summaryRef = useRef(null)
+
+  // Edit only: the stored documents by type ({PAN_CARD: {id, ...}}), and
+  // the set of types on file that validateEditFiles asks for. On create
+  // both are empty.
+  const docsOnFile = documentsByType(existing?.documents)
+  const onFile = new Set(Object.keys(docsOnFile))
+
+  // Create and edit have different file rules (see validateEditFiles in
+  // validation.js for why); everything else in the form is the same.
+  function checkFiles(nextFiles, result) {
+    if (existing) return validateEditFiles(nextFiles, result, existing, onFile)
+    return validateFiles(nextFiles, gstEntered(result))
+  }
 
   // A new serverErrors object from the page means "the server answered
   // with field errors": show them. This compares with the last one we saw
@@ -166,8 +195,15 @@ export default function VendorForm({
     // certificate already shows a message or a file is chosen, recheck it
     // now (e.g. "no GST number entered" goes away once one is typed).
     if (name === 'gst_number' && (errors.gst_certificate || files.gst_certificate)) {
-      const fileErrors = validateFiles(files, gstEntered(result))
+      const fileErrors = checkFiles(files, result)
       next = withFieldError(next, 'gst_certificate', fileErrors.gst_certificate)
+    }
+    // Edit only: the PAN number decides whether a new PAN card is needed,
+    // so its message is rechecked the same way (e.g. "Upload the PAN card
+    // copy for the new PAN number" goes away once the old PAN is back).
+    if (existing && name === 'pan_number' && (errors.pan_card || files.pan_card)) {
+      const fileErrors = checkFiles(files, result)
+      next = withFieldError(next, 'pan_card', fileErrors.pan_card)
     }
     updateErrors(next)
   }
@@ -181,7 +217,7 @@ export default function VendorForm({
     const file = event.target.files[0] ?? null
     const nextFiles = { ...files, [name]: file }
     setFiles(nextFiles)
-    const fileErrors = validateFiles(nextFiles, gstEntered(validateVendor(values)))
+    const fileErrors = checkFiles(nextFiles, validateVendor(values))
     updateErrors(withFieldError(errors, name, fileErrors[name]))
   }
 
@@ -191,7 +227,7 @@ export default function VendorForm({
     if (submitting) return
 
     const result = validateVendor(values)
-    const allErrors = { ...result.errors, ...validateFiles(files, gstEntered(result)) }
+    const allErrors = { ...result.errors, ...checkFiles(files, result) }
     changed.current.clear()
     setErrors(allErrors)
     if (Object.keys(allErrors).length > 0) {
@@ -206,9 +242,9 @@ export default function VendorForm({
 
   // The props every input needs, in one place: id, name, the event
   // handlers, the ref for focusing, and the accessibility attributes.
-  function register(field, { hint = false, required = true, sharedHint = null } = {}) {
+  function register(field, { hint = false, note = false, required = true, sharedHint = null } = {}) {
     const id = inputId(field)
-    const describedBy = [sharedHint, hint && `${id}-hint`, errors[field] && `${id}-error`]
+    const describedBy = [sharedHint, hint && `${id}-hint`, note && `${id}-note`, errors[field] && `${id}-error`]
       .filter(Boolean)
       .join(' ')
     return {
@@ -231,8 +267,9 @@ export default function VendorForm({
 
   function registerFile(field, options) {
     return {
-      // Every file input is also described by the one hint above them.
-      ...register(field, { ...options, sharedHint: 'documents-hint' }),
+      // Every file input is also described by the one hint above them,
+      // and on an edit by "Leave empty to keep..." when a file is on file.
+      ...register(field, { ...options, hint: Boolean(docsOnFile[DOC_TYPES[field]]), sharedHint: 'documents-hint' }),
       type: 'file',
       accept: '.pdf,.jpg,.jpeg,.png',
       onChange: handleFileChange,
@@ -242,6 +279,30 @@ export default function VendorForm({
   // Same test as the backend: a GST number counts as typed once it has
   // something left after the HTML is stripped and the spaces trimmed.
   const gstTyped = cleanText(values.gst_number || '') !== ''
+
+  // Which documents get the "*". On create: the PAN card always, the
+  // certificate once a GST number is typed. On an edit: only when saving
+  // without that file would be refused, the same test validateEditFiles
+  // makes (cleaned values, so "abcde1234f" is the stored "ABCDE1234F").
+  let panCardRequired = true
+  let gstCertRequired = gstTyped
+  if (existing) {
+    const panChanged = cleanUpper(values.pan_number) !== existing.pan_number
+    const gstChanged = cleanUpper(values.gst_number) !== existing.gst_number
+    panCardRequired = panChanged || !onFile.has('PAN_CARD')
+    gstCertRequired = gstTyped && (gstChanged || !onFile.has('GST_CERTIFICATE'))
+  }
+
+  // Edit only: an empty GST number box removes the certificate on file
+  // when saved (CLAUDE.md, "Edit rules"), so say so before Save.
+  const gstNote = onFile.has('GST_CERTIFICATE') && !gstTyped ? GST_DELETE_NOTE : null
+
+  // The props a document field needs: its input, plus on an edit the
+  // document on file and the "leave empty" hint.
+  function documentField(field) {
+    const current = docsOnFile[DOC_TYPES[field]] ?? null
+    return { current, hint: current ? KEEP_FILE_HINT : undefined }
+  }
 
   const fieldProps = { errors }
   const summaryEntries = Object.entries(errors).sort(
@@ -292,8 +353,8 @@ export default function VendorForm({
         <Field field="pan_number" required hint="e.g. ABCDE1234F" {...fieldProps}>
           <input type="text" autoComplete="off" {...registerText('pan_number', { hint: true })} />
         </Field>
-        <Field field="gst_number" label="GST number (optional)" {...fieldProps}>
-          <input type="text" autoComplete="off" {...registerText('gst_number', { required: false })} />
+        <Field field="gst_number" label="GST number (optional)" note={gstNote} {...fieldProps}>
+          <input type="text" autoComplete="off" {...registerText('gst_number', { required: false, note: Boolean(gstNote) })} />
         </Field>
         <Field field="category" required {...fieldProps}>
           <select {...registerText('category')}>
@@ -331,13 +392,18 @@ export default function VendorForm({
           PDF, JPG or PNG, max 2 MB each
         </p>
         <div className="form-grid">
-          <Field field="pan_card" required {...fieldProps}>
-            <input {...registerFile('pan_card')} />
+          <Field field="pan_card" required={panCardRequired} {...documentField('pan_card')} {...fieldProps}>
+            <input {...registerFile('pan_card', { required: panCardRequired })} />
           </Field>
-          <Field field="gst_certificate" required={gstTyped} {...fieldProps}>
-            <input {...registerFile('gst_certificate', { required: gstTyped })} />
+          <Field field="gst_certificate" required={gstCertRequired} {...documentField('gst_certificate')} {...fieldProps}>
+            <input {...registerFile('gst_certificate', { required: gstCertRequired })} />
           </Field>
-          <Field field="cancelled_cheque" label="Cancelled cheque (optional)" {...fieldProps}>
+          <Field
+            field="cancelled_cheque"
+            label="Cancelled cheque (optional)"
+            {...documentField('cancelled_cheque')}
+            {...fieldProps}
+          >
             <input {...registerFile('cancelled_cheque', { required: false })} />
           </Field>
         </div>
@@ -355,6 +421,22 @@ export default function VendorForm({
   )
 }
 
+// {PAN_CARD: doc, ...} from the documents list; {} when there is none
+// (a new vendor). Types this form does not know are left out.
+function documentsByType(documents) {
+  const byType = {}
+  for (const doc of documents ?? []) {
+    if (Object.values(DOC_TYPES).includes(doc.doc_type)) byType[doc.doc_type] = doc
+  }
+  return byType
+}
+
+// A typed PAN or GST number cleaned the way validation.js cleans it, to
+// compare with the stored one.
+function cleanUpper(value) {
+  return cleanText(value || '').toUpperCase()
+}
+
 // Where a key goes in the summary: known fields in screen order, unknown
 // keys (e.g. "request" from a malformed upload) at the end.
 function orderOf(field) {
@@ -365,10 +447,12 @@ function orderOf(field) {
 /**
  * One labelled field: the label, the input (passed in as `children`),
  * an optional hint and the error message under it.
+ * Edit only: `current` is the document on file (a "View" link is shown)
+ * and `note` a plain remark such as "Saving will delete...".
  * `children` is how React passes "what is between the tags", here the
  * <input> or <select>, so this wrapper works for every kind of input.
  */
-function Field({ field, label, required = false, hint, wide = false, errors, children }) {
+function Field({ field, label, required = false, hint, note, current, wide = false, errors, children }) {
   const id = inputId(field)
   const error = errors[field]
   return (
@@ -379,9 +463,28 @@ function Field({ field, label, required = false, hint, wide = false, errors, chi
         {required && <span className="required-mark" aria-hidden="true"> *</span>}
       </label>
       {children}
+      {current && (
+        <p className="on-file">
+          On file: uploaded {formatDate(current.uploaded_at)} ·{' '}
+          {/* A new tab, so the half-filled form stays (see the detail page for rel). */}
+          <a
+            href={documentUrl(current.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`View the ${FIELD_LABELS[field]} on file`}
+          >
+            View
+          </a>
+        </p>
+      )}
       {hint && (
         <p className="field-hint" id={`${id}-hint`}>
           {hint}
+        </p>
+      )}
+      {note && (
+        <p className="field-note" id={`${id}-note`}>
+          {note}
         </p>
       )}
       {error && (

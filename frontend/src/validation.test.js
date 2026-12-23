@@ -7,6 +7,7 @@ import {
   cleanText,
   normalizePhone,
   stripHtml,
+  validateEditFiles,
   validateFiles,
   validateVendor,
 } from './validation'
@@ -448,6 +449,86 @@ describe('validateFiles', () => {
     expect(validateFiles({ pan_card: file(), cancelled_cheque: null }, false)).toEqual({})
     expect(validateFiles({ pan_card: file(), cancelled_cheque: file('c.gif', 10, 'image/gif') }, false)).toEqual({
       cancelled_cheque: 'Only PDF, JPG or PNG files are allowed.',
+    })
+  })
+})
+
+// ---------------------------------------------------------------- edit files
+
+// The same branches as check_edit_files in backend/app/vendors.py.
+// The stored vendor has PAN ABCDE1234F and GST 27ABCDE1234F1Z5.
+describe('validateEditFiles', () => {
+  const current = { pan_number: 'ABCDE1234F', gst_number: '27ABCDE1234F1Z5' }
+  const ALL_ON_FILE = new Set(['PAN_CARD', 'GST_CERTIFICATE'])
+  const PAN_ONLY = new Set(['PAN_CARD'])
+  const NOTHING = new Set()
+
+  const PAN_CARD_NEW_NUMBER = 'Upload the PAN card copy for the new PAN number.'
+  const PAN_REQUIRED = 'PAN card copy is required.'
+  const GST_CERT_NEW_NUMBER = 'Upload the GST certificate for the new GST number.'
+  const GST_CERT_REQUIRED = 'GST certificate is required when a GST number is entered.'
+  const GST_CERT_WITHOUT_NUMBER =
+    'A GST certificate was uploaded but no GST number was entered. ' +
+    'Enter the GST number or remove the certificate.'
+
+  // Run the check the way the form does: validateVendor first, then the files.
+  function edit(overrides, files = {}, onFile = ALL_ON_FILE) {
+    return validateEditFiles(files, check(overrides), current, onFile)
+  }
+
+  // Each row: what the admin typed, which files they chose, what is on
+  // file, and the errors expected. One row per branch of check_edit_files.
+  it.each([
+    ['nothing changed, nothing chosen', {}, {}, ALL_ON_FILE, {}],
+    ['PAN changed, no PAN card chosen', { pan_number: 'ZZZZZ9999Z' }, {}, ALL_ON_FILE, { pan_card: PAN_CARD_NEW_NUMBER }],
+    ['PAN changed, PAN card chosen', { pan_number: 'ZZZZZ9999Z' }, { pan_card: file() }, ALL_ON_FILE, {}],
+    ['PAN unchanged in another case and with spaces', { pan_number: ' abcde1234f ' }, {}, ALL_ON_FILE, {}],
+    ['invalid PAN, no file: not "new" yet', { pan_number: 'ABC' }, {}, ALL_ON_FILE, {}],
+    ['no PAN card on file and none chosen', {}, {}, new Set(['GST_CERTIFICATE']), { pan_card: PAN_REQUIRED }],
+    ['GST changed, no certificate chosen', { gst_number: '29ABCDE1234F1Z5' }, {}, ALL_ON_FILE, { gst_certificate: GST_CERT_NEW_NUMBER }],
+    ['GST changed, certificate chosen', { gst_number: '29ABCDE1234F1Z5' }, { gst_certificate: file('g.pdf') }, ALL_ON_FILE, {}],
+    ['GST added where there was none', { gst_number: '29ABCDE1234F1Z5' }, {}, PAN_ONLY, { gst_certificate: GST_CERT_NEW_NUMBER }],
+    ['GST unchanged in lower case', { gst_number: '27abcde1234f1z5' }, {}, ALL_ON_FILE, {}],
+    ['GST unchanged but no certificate on file', {}, {}, PAN_ONLY, { gst_certificate: GST_CERT_REQUIRED }],
+    ['invalid GST, certificate on file', { gst_number: '27ABC' }, {}, ALL_ON_FILE, {}],
+    ['invalid GST, certificate chosen', { gst_number: '27ABC' }, { gst_certificate: file('g.pdf') }, PAN_ONLY, {}],
+    ['invalid GST, no certificate anywhere', { gst_number: '27ABC' }, {}, PAN_ONLY, { gst_certificate: GST_CERT_REQUIRED }],
+    ['GST cleared, nothing chosen (the one on file will be deleted)', { gst_number: '' }, {}, ALL_ON_FILE, {}],
+    ['GST cleared with a certificate chosen', { gst_number: '  ' }, { gst_certificate: file('g.pdf') }, ALL_ON_FILE, { gst_certificate: GST_CERT_WITHOUT_NUMBER }],
+    ['cheque chosen: always fine', {}, { cancelled_cheque: file('c.pdf') }, ALL_ON_FILE, {}],
+  ])('%s', (_name, overrides, files, onFile, expected) => {
+    // gst_number in check() is the stored one unless the row overrides it.
+    const errors = edit(overrides, files, onFile)
+    // The PAN and invalid-GST rows still have their own field errors in
+    // validateVendor; only the file errors are checked here.
+    expect(errors).toEqual(expected)
+  })
+
+  it('nothing on file at all and no GST: only the PAN card is asked for', () => {
+    expect(edit({ gst_number: '' }, {}, NOTHING)).toEqual({ pan_card: PAN_REQUIRED })
+  })
+
+  it('a chosen file is still checked on its own (empty, too big, wrong type)', () => {
+    expect(edit({}, { pan_card: file('a.pdf', 0) })).toEqual({ pan_card: 'The file is empty.' })
+    expect(edit({}, { cancelled_cheque: file('c.pdf', MAX_FILE_SIZE + 1) })).toEqual({
+      cancelled_cheque: 'The file is too large. The maximum size is 2 MB.',
+    })
+    // A bad certificate keeps its own message, not "no GST number".
+    expect(edit({ gst_number: '' }, { gst_certificate: file('g.gif', 10, 'image/gif') })).toEqual({
+      gst_certificate: 'Only PDF, JPG or PNG files are allowed.',
+    })
+  })
+
+  it('a bad PAN card file for a new PAN shows the file problem', () => {
+    expect(edit({ pan_number: 'ZZZZZ9999Z' }, { pan_card: file('a.pdf', 0) })).toEqual({
+      pan_card: 'The file is empty.',
+    })
+  })
+
+  it('a stored GST of null counts as "no GST before"', () => {
+    const result = check({ gst_number: '27ABCDE1234F1Z5' })
+    expect(validateEditFiles({}, result, { pan_number: 'ABCDE1234F', gst_number: null }, PAN_ONLY)).toEqual({
+      gst_certificate: GST_CERT_NEW_NUMBER,
     })
   })
 })

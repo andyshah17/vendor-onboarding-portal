@@ -104,11 +104,38 @@ export const VENDOR_FILE_FIELDS = ['pan_card', 'gst_certificate', 'cancelled_che
  * {field: message} for text fields, file fields and duplicates alike.
  */
 export async function createVendor(data, files = {}) {
-  // FormData is the browser's "form with files" envelope (multipart/form-
-  // data), the only way to send files in one request with the text. We do
-  // NOT set Content-Type ourselves: the browser adds it with the
-  // "boundary" marker that separates the parts, and a hand-written one
-  // would be missing it.
+  const body = await requestJson(`${API_BASE}/vendors`, { method: 'POST', body: buildVendorForm(data, files) })
+  if (!isVendorBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 201 })
+  return body
+}
+
+/**
+ * Edit a vendor: PUT /vendors/{id}, the same form as createVendor.
+ *   id    - the text from the address; not all digits -> 404, no request
+ *   data  - every text field (a full update: the backend has no partial one)
+ *   files - only the documents to add or replace; one left out keeps
+ *           what is on file
+ * Resolves to the vendor as saved (200), in the same shape as getVendor.
+ * Throws ApiError: 422 with {field: message}, or 404 when the vendor was
+ * deleted meanwhile.
+ */
+export async function updateVendor(id, data, files = {}) {
+  checkVendorId(id)
+  const body = await requestJson(`${API_BASE}/vendors/${id}`, { method: 'PUT', body: buildVendorForm(data, files) })
+  if (!isVendorDetailBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
+  return body
+}
+
+// The vendor form as the backend's vendor_form() in main.py reads it.
+// Create and edit send the same form, so it is built in one place: a
+// field added later cannot be sent by one and forgotten by the other.
+//
+// FormData is the browser's "form with files" envelope (multipart/form-
+// data), the only way to send files in one request with the text. We do
+// NOT set Content-Type ourselves: the browser adds it with the
+// "boundary" marker that separates the parts, and a hand-written one
+// would be missing it.
+function buildVendorForm(data, files) {
   const form = new FormData()
   for (const field of VENDOR_TEXT_FIELDS) {
     const value = data[field]
@@ -117,10 +144,7 @@ export async function createVendor(data, files = {}) {
   for (const field of VENDOR_FILE_FIELDS) {
     if (files[field]) form.append(field, files[field])
   }
-
-  const body = await requestJson(`${API_BASE}/vendors`, { method: 'POST', body: form })
-  if (!isVendorBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 201 })
-  return body
+  return form
 }
 
 // After a create, the page goes to /vendors/{id}, so the id must be a
@@ -147,10 +171,15 @@ export async function getVendor(id) {
   // fetch would then ask for /vendors/.. which is the server's root URL.
   // So we answer "not found" here, without a request. Which digit ids
   // exist ("0", "007", a huge one) is still for the server to decide.
-  if (!/^[0-9]+$/.test(id)) throw new ApiError('Vendor not found.', { status: 404 })
+  checkVendorId(id)
   const body = await getJson(`${API_BASE}/vendors/${id}`)
   if (!isVendorDetailBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
   return body
+}
+
+// Used by every call with a vendor id in the URL (see getVendor for why).
+function checkVendorId(id) {
+  if (!/^[0-9]+$/.test(id)) throw new ApiError('Vendor not found.', { status: 404 })
 }
 
 // The detail page builds document links from each document's id and picks

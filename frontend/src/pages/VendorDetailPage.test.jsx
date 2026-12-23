@@ -297,3 +297,34 @@ describe('VendorDetailPage: "Vendor created."', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Vendor created.')
   })
 })
+
+describe('VendorDetailPage: Edit and "Vendor updated."', () => {
+  it('has an Edit button that goes to the edit page', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    const user = userEvent.setup()
+    renderAt('/vendors/5')
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    const edit = screen.getByRole('link', { name: 'Edit' })
+    expect(edit).toHaveAttribute('href', '/vendors/5/edit')
+    await user.click(edit)
+    expect(await screen.findByRole('heading', { name: 'Edit vendor' })).toBeInTheDocument()
+  })
+
+  it('"Vendor updated." is shown after an edit, stays, and the history entry loses the flag', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    let latest
+    const { unmount } = renderAt(
+      { pathname: '/vendors/5', state: { updated: true } },
+      { onLocation: (location) => (latest = location) },
+    )
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(screen.getByTestId('location')).toHaveTextContent('/vendors/5 null')
+    expect(screen.getByRole('status')).toHaveTextContent('Vendor updated.')
+    expect(screen.queryByText('Vendor created.')).toBeNull()
+
+    unmount()
+    renderAt(latest)
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(screen.queryByText('Vendor updated.')).toBeNull()
+  })
+})

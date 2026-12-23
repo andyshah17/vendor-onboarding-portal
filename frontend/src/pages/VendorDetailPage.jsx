@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documentUrl, getVendor } from '../api'
+import StatusBadge from '../components/StatusBadge'
 import { formatDate } from '../format'
 
 // The three document types, in the order the table always shows them.
@@ -30,19 +31,19 @@ function VendorDetail({ id }) {
   const location = useLocation()
   const navigate = useNavigate()
 
-  // "Vendor created." comes from the create page as router state: a value
-  // stored with this history entry, not in the URL. We copy it into
-  // component state once, on the first render (a function given to
-  // useState runs only then), so the message stays on screen until the
-  // admin leaves the page...
-  const [justCreated] = useState(() => Boolean(location.state?.created))
+  // "Vendor created." and "Vendor updated." come from the create and edit
+  // pages as router state: a value stored with this history entry, not in
+  // the URL. We copy the message into component state once, on the first
+  // render (a function given to useState runs only then), so it stays on
+  // screen until the admin leaves the page...
+  const [message] = useState(() => successMessage(location.state))
 
-  // ...and then remove it from the history entry. navigate with
+  // ...and then remove the state from the history entry. navigate with
   // replace: true swaps the current entry for one without the state,
   // instead of adding a new one, so a refresh or coming back with
-  // Back/Forward does not announce "Vendor created." a second time.
+  // Back/Forward does not announce the message a second time.
   useEffect(() => {
-    if (location.state?.created) {
+    if (successMessage(location.state)) {
       navigate(location.pathname + location.search, { replace: true, state: null })
     }
   }, [location, navigate])
@@ -80,15 +81,22 @@ function VendorDetail({ id }) {
         Back to vendors
       </Link>
 
-      {justCreated && (
+      {message && (
         <p className="success-message" role="status">
-          Vendor created.
+          {message}
         </p>
       )}
 
       <DetailBody vendor={vendor} error={error} onTryAgain={tryAgain} />
     </section>
   )
+}
+
+// The message to show for the router state, or '' for none.
+function successMessage(state) {
+  if (state?.created) return 'Vendor created.'
+  if (state?.updated) return 'Vendor updated.'
+  return ''
 }
 
 // Loading, not found, another error, or the vendor itself.
@@ -122,9 +130,15 @@ function DetailBody({ vendor, error, onTryAgain }) {
 
   return (
     <>
-      <h1 className="detail-title">
-        {vendor.name} <StatusBadge status={vendor.status} />
-      </h1>
+      <div className="page-heading detail-heading">
+        <h1 className="detail-title">
+          {vendor.name} <StatusBadge status={vendor.status} />
+        </h1>
+        {/* The id from the server, not the address, so /vendors/007 edits vendor 7. */}
+        <Link to={`/vendors/${vendor.id}/edit`} className="button">
+          Edit
+        </Link>
+      </div>
 
       {/* A description list: each <dt> (the label) is followed by its <dd> (the value). */}
       <dl className="detail-list">
@@ -208,10 +222,4 @@ function DocumentLinks({ docId, label }) {
       </a>
     </span>
   )
-}
-
-// The coloured status label, with the same classes as the list page's badge.
-function StatusBadge({ status }) {
-  const text = typeof status === 'string' ? status : ''
-  return <span className={text ? `badge badge-${text.toLowerCase()}` : 'badge'}>{text}</span>
 }

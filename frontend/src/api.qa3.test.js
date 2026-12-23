@@ -1,6 +1,7 @@
 // QA (T6b): createVendor and the new 422 "text messages only" rule.
+// T6d QA added updateVendor at the bottom.
 import { describe, expect, it } from 'vitest'
-import { API_BASE, ApiError, BAD_ANSWER_ERROR, NETWORK_ERROR, createVendor, listVendors } from './api'
+import { API_BASE, ApiError, BAD_ANSWER_ERROR, NETWORK_ERROR, createVendor, listVendors, updateVendor } from './api'
 import { jsonResponse, mockFetch, vendor } from './test/fetchMock'
 
 async function caught(promise) {
@@ -135,5 +136,68 @@ describe('QA list regression with the 422 text-only rule', () => {
     mockFetch(() => Promise.resolve(jsonResponse({ errors: { page: 'Bad page.', category: 5 } }, 422)))
     const error = await caught(listVendors({ page: 'abc' }))
     expect(error.fieldErrors).toEqual({ page: 'Bad page.' })
+  })
+})
+
+describe('QA updateVendor (T6d)', () => {
+  const saved = { ...vendor({ id: 5 }), documents: [{ id: 11, doc_type: 'PAN_CARD', uploaded_at: '2026-12-20T09:00:00' }] }
+
+  it('PUTs FormData to /vendors/{id}, no hand-written Content-Type, Accept JSON', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(saved)))
+    expect(await updateVendor('5', { name: 'Acme' }, {})).toEqual(saved)
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${API_BASE}/vendors/5`)
+    expect(options.method).toBe('PUT')
+    expect(options.body).toBeInstanceOf(FormData)
+    expect(Object.keys(options.headers).map((h) => h.toLowerCase())).not.toContain('content-type')
+    expect(options.headers.Accept).toBe('application/json')
+  })
+
+  it('sends every text field in order and only the chosen files', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(saved)))
+    const cheque = new File(['x'], 'cheque.pdf', { type: 'application/pdf' })
+    await updateVendor('5', { name: 'Acme', gst_number: null }, { pan_card: null, cancelled_cheque: cheque })
+    const body = fetchMock.mock.calls[0][1].body
+    expect([...body.keys()]).toEqual([
+      'name', 'email', 'phone', 'pan_number', 'gst_number', 'category', 'address', 'city', 'pincode', 'status',
+      'cancelled_cheque',
+    ])
+    expect(body.get('gst_number')).toBe('')
+    expect(body.get('cancelled_cheque').name).toBe('cheque.pdf')
+  })
+
+  it.each(['', '..', 'abc', ' 5', '5 ', '5/', '-5', '+5', '5.0', '１', '५', 'Infinity', undefined, null])(
+    'id %j: 404 ApiError, no request',
+    async (id) => {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(saved)))
+      const error = await caught(updateVendor(id, {}, {}))
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.status).toBe(404)
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    ['no documents', { ...saved, documents: undefined }],
+    ['documents not a list', { ...saved, documents: {} }],
+    ['a document with id as text', { ...saved, documents: [{ id: '11', doc_type: 'PAN_CARD' }] }],
+    ['a document with no doc_type', { ...saved, documents: [{ id: 11 }] }],
+    ['id 0', { ...saved, id: 0 }],
+    ['id as text', { ...saved, id: '5' }],
+    ['an array', [saved]],
+  ])('200 with %s: bad-answer ApiError', async (_name, body) => {
+    mockFetch(() => Promise.resolve(jsonResponse(body)))
+    const error = await caught(updateVendor('5', {}, {}))
+    expect(error.message).toBe(BAD_ANSWER_ERROR)
+  })
+
+  it('a 422 carries the field messages; a network failure gives the network message', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { pan_card: 'Please try again in a moment.' } }, 422)))
+    const error = await caught(updateVendor('5', {}, {}))
+    expect(error.status).toBe(422)
+    expect(error.fieldErrors).toEqual({ pan_card: 'Please try again in a moment.' })
+
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    expect((await caught(updateVendor('5', {}, {}))).message).toBe(NETWORK_ERROR)
   })
 })

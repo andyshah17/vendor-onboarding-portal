@@ -9,6 +9,7 @@ import {
   documentUrl,
   getVendor,
   listVendors,
+  updateVendor,
 } from './api'
 import { jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
@@ -367,5 +368,98 @@ describe('documentUrl', () => {
   it('adds ?download=1 when a download is asked for', () => {
     expect(documentUrl(9, { download: true })).toBe('http://localhost:8000/documents/9?download=1')
     expect(documentUrl(9, { download: false })).toBe('http://localhost:8000/documents/9')
+  })
+})
+
+describe('updateVendor', () => {
+  const fields = {
+    name: 'Acme Traders',
+    email: 'contact@acme.co.in',
+    phone: '9876543210',
+    pan_number: 'ABCDE1234F',
+    gst_number: '',
+    category: 'IT',
+    address: '12 MG Road',
+    city: 'Pune',
+    pincode: '411001',
+    status: 'Inactive',
+  }
+  const pdf = (name) => new File(['%PDF-1.7'], name, { type: 'application/pdf' })
+  // PUT answers with the vendor as saved, the same shape as GET /vendors/{id}.
+  const saved = (overrides = {}) => vendor({ id: 5, documents: [], ...overrides })
+
+  it('PUTs FormData with every text field and only the chosen files', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(saved({ status: 'Inactive' }))))
+    const result = await updateVendor('5', fields, { pan_card: null, gst_certificate: null, cancelled_cheque: pdf('c.pdf') })
+
+    expect(result.status).toBe('Inactive')
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('http://localhost:8000/vendors/5')
+    expect(options.method).toBe('PUT')
+    const body = options.body
+    expect(body).toBeInstanceOf(FormData)
+    for (const [key, value] of Object.entries(fields)) expect(body.get(key)).toBe(value)
+    expect(body.has('pan_card')).toBe(false)
+    expect(body.has('gst_certificate')).toBe(false)
+    expect(body.get('cancelled_cheque').name).toBe('c.pdf')
+    expect(options.headers?.['Content-Type']).toBeUndefined()
+  })
+
+  it('with no files chosen, sends only the text fields', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(saved())))
+    await updateVendor('5', fields)
+    const body = fetchMock.mock.calls[0][1].body
+    expect([...body.keys()]).toEqual(Object.keys(fields))
+  })
+
+  it('a cleared GST number is sent as an empty string (the backend then removes the certificate)', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(saved())))
+    await updateVendor('5', { ...fields, gst_number: null }, {})
+    expect(fetchMock.mock.calls[0][1].body.get('gst_number')).toBe('')
+  })
+
+  it('an id that is not all digits is "Vendor not found." (404) without a request', async () => {
+    for (const id of ['..', 'abc', '-1', '1.5', '', ' 1']) {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(saved())))
+      const error = await updateVendor(id, fields, {}).catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.status).toBe(404)
+      expect(error.message).toBe('Vendor not found.')
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  })
+
+  it('a 200 body the detail page could not show is refused', async () => {
+    const bodies = [null, {}, { id: 5 }, saved({ documents: null }), saved({ documents: [{ id: 'x', doc_type: 'PAN_CARD' }] })]
+    for (const body of bodies) {
+      mockFetch(() => Promise.resolve(jsonResponse(body)))
+      const error = await updateVendor('5', fields, {}).catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.status).toBe(200)
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('throws the field messages from a 422, "try again" on a file included', async () => {
+    const errors = { pan_card: 'Please try again in a moment.', email: 'This email is already registered.' }
+    mockFetch(() => Promise.resolve(jsonResponse({ errors }, 422)))
+    const error = await updateVendor('5', fields, {}).catch((e) => e)
+    expect(error.status).toBe(422)
+    expect(error.fieldErrors).toEqual(errors)
+    expect(error.message).toBe('Please check the highlighted values.')
+  })
+
+  it('a 404 (vendor deleted meanwhile) carries the server message', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
+    const error = await updateVendor('5', fields, {}).catch((e) => e)
+    expect(error.status).toBe(404)
+    expect(error.message).toBe('Vendor not found.')
+  })
+
+  it('network failure and 500 become friendly errors', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    expect((await updateVendor('5', fields, {}).catch((e) => e)).message).toBe(NETWORK_ERROR)
+    mockFetch(() => Promise.resolve(jsonResponse({ detail: 'boom' }, 500)))
+    expect((await updateVendor('5', fields, {}).catch((e) => e)).status).toBe(500)
   })
 })
