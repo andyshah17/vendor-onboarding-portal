@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { documentUrl, getVendor } from '../api'
+import { deleteVendor, documentUrl, getVendor } from '../api'
 import StatusBadge from '../components/StatusBadge'
 import { formatDate } from '../format'
 
@@ -128,17 +128,114 @@ function DetailBody({ vendor, error, onTryAgain }) {
     return <p className="status-message">Loading…</p>
   }
 
+  return <VendorDetails vendor={vendor} />
+}
+
+// The loaded vendor: heading with Edit and Delete, the delete panel when
+// open, the details and the documents.
+function VendorDetails({ vendor }) {
+  const navigate = useNavigate()
+
+  // Whether the "Delete ...?" panel is open, whether the request is on its
+  // way, and the message of a failed attempt ('' for none).
+  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+
+  // The real "one request at a time" lock (same as VendorCreatePage): a
+  // ref changes at once, while `deleting` only disables the button after
+  // React redraws, so two quick clicks could both get through without it.
+  const inFlight = useRef(false)
+
+  // False once the page is gone, so a late answer does not move the admin
+  // (same as VendorEditPage).
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  // Moving focus with refs: a ref given to an element (ref={...}) holds
+  // that DOM element, so we can call .focus() on it. Keyboard and screen
+  // reader users then land where the action is, instead of being left on
+  // a button that just disappeared or was disabled.
+  const deleteButtonRef = useRef(null)
+  const cancelRef = useRef(null)
+
+  // When the panel opens, and again after a failed attempt (the clicked
+  // button was disabled meanwhile, which drops its focus), focus goes to
+  // Cancel: the safe choice, so a stray Enter never deletes.
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus()
+  }, [confirming, deleteError])
+
+  function closePanel() {
+    setConfirming(false)
+    setDeleteError('')
+    // Back to the button that opened the panel, so the admin is not lost.
+    deleteButtonRef.current?.focus()
+  }
+
+  async function confirmDelete() {
+    if (inFlight.current) return
+    inFlight.current = true
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      // The id from the server, like the Edit link.
+      await deleteVendor(String(vendor.id))
+      if (mounted.current) navigate('/vendors', { state: { deleted: true } })
+    } catch (error) {
+      if (!mounted.current) return
+      if (error.status === 404) {
+        // Someone else deleted it first: the result is the same, so go to
+        // the list and say so, instead of an error the admin cannot fix.
+        navigate('/vendors', { state: { alreadyDeleted: true } })
+      } else {
+        // Network or server problem: the panel stays open with the message,
+        // so the admin can try again or cancel. Nothing was deleted.
+        setDeleteError(error.message || 'Something went wrong. Please try again.')
+      }
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setDeleting(false)
+    }
+  }
+
   return (
     <>
       <div className="page-heading detail-heading">
         <h1 className="detail-title">
           {vendor.name} <StatusBadge status={vendor.status} />
         </h1>
-        {/* The id from the server, not the address, so /vendors/007 edits vendor 7. */}
-        <Link to={`/vendors/${vendor.id}/edit`} className="button">
-          Edit
-        </Link>
+        <div className="heading-actions">
+          {/* The id from the server, not the address, so /vendors/007 edits vendor 7. */}
+          <Link to={`/vendors/${vendor.id}/edit`} className="button">
+            Edit
+          </Link>
+          <button
+            type="button"
+            className="button button-danger"
+            ref={deleteButtonRef}
+            onClick={() => setConfirming(true)}
+          >
+            Delete
+          </button>
+        </div>
       </div>
+
+      {confirming && (
+        <DeletePanel
+          vendorName={vendor.name}
+          deleting={deleting}
+          error={deleteError}
+          cancelRef={cancelRef}
+          onConfirm={confirmDelete}
+          onCancel={closePanel}
+        />
+      )}
 
       {/* A description list: each <dt> (the label) is followed by its <dd> (the value). */}
       <dl className="detail-list">
@@ -167,6 +264,56 @@ function DetailBody({ vendor, error, onTryAgain }) {
       <h2>Documents</h2>
       <DocumentsTable documents={vendor.documents} />
     </>
+  )
+}
+
+// The "Delete {name}?" confirmation, shown under the heading.
+//
+// Why a panel and not window.confirm(): confirm() is a browser box we
+// cannot style or put the vendor's name and the "documents are kept" note
+// in nicely, it freezes the whole page while open, and it cannot show a
+// failed delete's message or a "Deleting…" state. A plain <div> is used,
+// not <dialog>, to keep it simple: it sits in the page, nothing to open
+// or close with special browser calls.
+//
+// role="alertdialog" tells screen readers this is a question that needs
+// an answer. aria-labelledby and aria-describedby point at the ids of the
+// question and the note, so both are read out when focus moves in.
+function DeletePanel({ vendorName, deleting, error, cancelRef, onConfirm, onCancel }) {
+  // Escape is the usual "never mind" key for a dialog. Ignored while the
+  // request is on its way, like the disabled Cancel button.
+  function handleKeyDown(event) {
+    if (event.key === 'Escape' && !deleting) onCancel()
+  }
+
+  return (
+    <div
+      className="confirm-panel"
+      role="alertdialog"
+      aria-labelledby="delete-panel-title"
+      aria-describedby="delete-panel-note"
+      onKeyDown={handleKeyDown}
+    >
+      <p id="delete-panel-title" className="confirm-panel-title">
+        Delete {vendorName}?
+      </p>
+      <p id="delete-panel-note">It will disappear from the list. Its documents are kept.</p>
+
+      {error && (
+        <p className="confirm-panel-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="confirm-panel-actions">
+        <button type="button" className="button button-danger" disabled={deleting} onClick={onConfirm}>
+          {deleting ? 'Deleting…' : 'Delete'}
+        </button>
+        <button type="button" className="button" disabled={deleting} ref={cancelRef} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   )
 }
 

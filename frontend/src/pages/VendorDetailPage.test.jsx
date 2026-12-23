@@ -1,10 +1,10 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { BAD_ANSWER_ERROR, NETWORK_ERROR } from '../api'
-import { jsonResponse, mockFetch, vendor } from '../test/fetchMock'
+import { jsonResponse, listPage, mockFetch, vendor } from '../test/fetchMock'
 
 // One vendor as GET /vendors/{id} returns it: the list fields plus documents.
 function detail(overrides = {}) {
@@ -326,5 +326,236 @@ describe('VendorDetailPage: Edit and "Vendor updated."', () => {
     renderAt(latest)
     await screen.findByRole('heading', { name: /Acme Traders/ })
     expect(screen.queryByText('Vendor updated.')).toBeNull()
+  })
+})
+
+describe('VendorDetailPage: Delete', () => {
+  // A 204 "No Content" answer, as DELETE /vendors/{id} sends it.
+  const noContent = () => ({ ok: true, status: 204, json: () => Promise.reject(new SyntaxError('no body')) })
+
+  // A fake backend for the whole delete flow: GET of vendor 5 (404 once it
+  // is deleted, like the real server), GET of the list, and DELETE, whose
+  // answer each test chooses with `remove`.
+  function mockBackend(remove) {
+    let deleted = false
+    return mockFetch((url, options = {}) => {
+      if (options.method === 'DELETE') {
+        return Promise.resolve(remove()).then((response) => {
+          if (response.status === 204) deleted = true
+          return response
+        })
+      }
+      if (url.startsWith('http://localhost:8000/vendors?') || url === 'http://localhost:8000/vendors') {
+        return Promise.resolve(jsonResponse(listPage([vendor({ name: 'Other Vendor' })])))
+      }
+      if (deleted) return Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404))
+      return Promise.resolve(jsonResponse(detail()))
+    })
+  }
+
+  // Back and Forward buttons for the MemoryRouter history.
+  function HistoryButtons() {
+    const navigate = useNavigate()
+    return (
+      <>
+        <button type="button" onClick={() => navigate(-1)}>
+          test-back
+        </button>
+        <button type="button" onClick={() => navigate(1)}>
+          test-forward
+        </button>
+      </>
+    )
+  }
+
+  function renderVendor() {
+    return render(
+      <MemoryRouter initialEntries={['/vendors/5']}>
+        <AppRoutes />
+        <LocationDisplay />
+        <HistoryButtons />
+      </MemoryRouter>,
+    )
+  }
+
+  const deleteCalls = (fetchMock) => fetchMock.mock.calls.filter(([, options]) => options?.method === 'DELETE')
+
+  // The heading's Delete button (the panel has a Delete button too).
+  const headingDelete = () => screen.getAllByRole('button', { name: 'Delete' })[0]
+
+  async function openPanel(user) {
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    await user.click(headingDelete())
+    return screen.getByRole('alertdialog')
+  }
+
+  it('shows the Delete button only once the vendor has loaded', async () => {
+    const answer = deferred()
+    mockFetch(() => answer.promise)
+    renderVendor()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    await act(async () => answer.resolve(jsonResponse(detail())))
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('button', 'button-danger')
+    // No panel until it is clicked.
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('shows no Delete button when the vendor is not found', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
+    renderVendor()
+    await screen.findByRole('heading', { name: 'Vendor not found' })
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  })
+
+  it('opens the panel with the name and the note, focus on Cancel', async () => {
+    const user = userEvent.setup()
+    mockBackend(noContent)
+    renderVendor()
+    const panel = await openPanel(user)
+    expect(panel).toHaveAccessibleName('Delete Acme Traders?')
+    expect(panel).toHaveAccessibleDescription('It will disappear from the list. Its documents are kept.')
+    expect(within(panel).getByRole('button', { name: 'Delete' })).toHaveClass('button-danger')
+    expect(within(panel).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  })
+
+  it('Cancel closes the panel, sends nothing, and puts focus back on Delete', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockBackend(noContent)
+    renderVendor()
+    const panel = await openPanel(user)
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+    expect(deleteCalls(fetchMock)).toHaveLength(0)
+  })
+
+  it('Escape closes the panel and puts focus back on Delete', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockBackend(noContent)
+    renderVendor()
+    await openPanel(user)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+    expect(deleteCalls(fetchMock)).toHaveLength(0)
+  })
+
+  it('confirming sends DELETE /vendors/5, shows "Deleting…" and disables both buttons', async () => {
+    const user = userEvent.setup()
+    const answer = deferred()
+    const fetchMock = mockBackend(() => answer.promise)
+    renderVendor()
+    const panel = await openPanel(user)
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+
+    const calls = deleteCalls(fetchMock)
+    expect(calls).toHaveLength(1)
+    expect(calls[0][0]).toBe('http://localhost:8000/vendors/5')
+    expect(within(panel).getByRole('button', { name: 'Deleting…' })).toBeDisabled()
+    expect(within(panel).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+
+    await act(async () => answer.resolve(noContent()))
+  })
+
+  it('two clicks before the page redraws send one request', async () => {
+    const user = userEvent.setup()
+    const answer = deferred()
+    const fetchMock = mockBackend(() => answer.promise)
+    renderVendor()
+    const panel = await openPanel(user)
+    const confirm = within(panel).getByRole('button', { name: 'Delete' })
+    // Both clicks inside one act(): React has not redrawn the disabled
+    // button yet, so only the ref lock can stop the second request.
+    act(() => {
+      confirm.click()
+      confirm.click()
+    })
+    expect(deleteCalls(fetchMock)).toHaveLength(1)
+    await act(async () => answer.resolve(noContent()))
+  })
+
+  it('a 204 goes to the list, which says "Vendor deleted." only once', async () => {
+    const user = userEvent.setup()
+    mockBackend(noContent)
+    renderVendor()
+    const panel = await openPanel(user)
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+
+    expect(await screen.findByText('Vendor deleted.')).toHaveAttribute('role', 'status')
+    // The list then replaces its entry without the state.
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/vendors null'))
+    await screen.findByText('Other Vendor')
+
+    // Back to the (now deleted) vendor, then Forward to the list: the
+    // entry no longer carries the state, so no message this time.
+    await user.click(screen.getByRole('button', { name: 'test-back' }))
+    await screen.findByRole('heading', { name: 'Vendor not found' })
+    await user.click(screen.getByRole('button', { name: 'test-forward' }))
+    await screen.findByText('Other Vendor')
+    expect(screen.queryByText('Vendor deleted.')).toBeNull()
+  })
+
+  it('a 404 goes to the list, which says "This vendor was already deleted."', async () => {
+    const user = userEvent.setup()
+    mockBackend(() => jsonResponse({ error: 'Vendor not found.' }, 404))
+    renderVendor()
+    const panel = await openPanel(user)
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('This vendor was already deleted.')).toHaveAttribute('role', 'status')
+    // The list then replaces its entry without the state.
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/vendors null'))
+  })
+
+  it('a 500 shows the error in the panel, stays, and Delete can be tried again', async () => {
+    const user = userEvent.setup()
+    const answers = [jsonResponse({ detail: 'boom' }, 500), noContent()]
+    const fetchMock = mockBackend(() => answers.shift())
+    renderVendor()
+    const panel = await openPanel(user)
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      'The server had a problem (error 500). Please try again.',
+    )
+    expect(screen.getByTestId('location')).toHaveTextContent('/vendors/5 null')
+    expect(screen.getByRole('heading', { name: /Acme Traders/ })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('Vendor deleted.')).toBeInTheDocument()
+    expect(deleteCalls(fetchMock)).toHaveLength(2)
+  })
+
+  it('a network failure shows the friendly message in the panel, and Cancel still closes it', async () => {
+    const user = userEvent.setup()
+    mockBackend(() => Promise.reject(new TypeError('Failed to fetch')))
+    renderVendor()
+    const panel = await openPanel(user)
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(NETWORK_ERROR)
+    expect(screen.getByTestId('location')).toHaveTextContent('/vendors/5 null')
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+  })
+
+  it('leaving during the delete: the late answer moves nobody and warns nothing', async () => {
+    const consoleError = vi.spyOn(console, 'error')
+    const user = userEvent.setup()
+    const answer = deferred()
+    mockBackend(() => answer.promise)
+    renderVendor()
+    const panel = await openPanel(user)
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+
+    await user.click(screen.getByRole('link', { name: 'Back to vendors' }))
+    await screen.findByText('Other Vendor')
+    await act(async () => answer.resolve(noContent()))
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/vendors null')
+    expect(screen.queryByText('Vendor deleted.')).toBeNull()
+    expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
   })
 })
