@@ -133,6 +133,52 @@ function isVendorBody(body) {
   )
 }
 
+/**
+ * One vendor: GET /vendors/{id}.
+ * Resolves to the vendor's fields plus id, created_at, updated_at and
+ * documents: [{id, doc_type, uploaded_at}].
+ * `id` is passed as the URL gave it ("abc" too): the backend decides
+ * whether it is valid. A missing or deleted vendor throws ApiError with
+ * status 404.
+ */
+export async function getVendor(id) {
+  // encodeURIComponent turns "/" or "?" into %2F and %3F, so whatever is
+  // in the address bar stays one path part and cannot reach another URL.
+  const body = await getJson(`${API_BASE}/vendors/${encodeURIComponent(id)}`)
+  if (!isVendorDetailBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
+  return body
+}
+
+// The detail page builds document links from each document's id and picks
+// the row by doc_type, so those two must be usable. Other fields are only
+// shown as text, where a missing one shows as blank instead of crashing.
+function isVendorDetailBody(body) {
+  return isVendorBody(body) && Array.isArray(body.documents) && body.documents.every(isDocument)
+}
+
+function isDocument(doc) {
+  return (
+    doc !== null &&
+    typeof doc === 'object' &&
+    !Array.isArray(doc) &&
+    Number.isSafeInteger(doc.id) &&
+    doc.id >= 1 &&
+    typeof doc.doc_type === 'string'
+  )
+}
+
+/**
+ * The address of one stored document: GET /documents/{docId}.
+ * The page puts it straight in a link (no fetch here): the browser opens
+ * or saves the file itself. The server's Content-Disposition header says
+ * which: "inline" (show it in the tab) by default, "attachment" (save it)
+ * with ?download=1.
+ */
+export function documentUrl(docId, { download = false } = {}) {
+  const url = `${API_BASE}/documents/${encodeURIComponent(docId)}`
+  return download ? `${url}?download=1` : url
+}
+
 // Shared by every GET.
 function getJson(url) {
   return requestJson(url)
