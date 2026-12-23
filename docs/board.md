@@ -6,14 +6,12 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T7 | README, screenshots, demo prep | Angad | | | Next after T6f. Also commit docs/vendor-portal-discussion.md (Angad, 2026-12-22): update sections 1, 7, 10 or mark as a 22 Dec snapshot; check no spec wording is copied. Update frontend/README.md (it still lists the create and detail pages as placeholders, and has no /vendors/:id/edit). |
 | T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | Angad, 2026-12-23: leave the bonus for tomorrow (2026-12-24). |
 
 ## In progress
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6 | React frontend | frontend-dev | | | Split into T6a-T6f. Plain JavaScript, plain CSS, Vite, react-router-dom. Last part T6f in review; T6 is done once T6f is merged. |
 
 ## In QA
 
@@ -24,7 +22,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6f | Delete vendor with confirmation | frontend-dev | `claude/T6f-delete-vendor` | | A React confirmation panel on the detail page (role=alertdialog, focus on Cancel, Escape closes). After the delete it goes to the list with replace, so Back skips the deleted vendor. "Vendor deleted." / "This vendor was already deleted." shown once on the list. api.js got a sendRequest/requestJson split for the 204. QA round 1 PASS, no defects: 2394/2394 tests on 3 runs, lint and build clean. Waiting for Angad's Gate 2. |
+| T7 | README, screenshots, demo prep | Angad | `claude/T7-docs` | | Main README rewritten (setup, stack, API, validation, ER diagram, screenshots, decisions). frontend/README updated. docs/vendor-portal-discussion.md committed, brought up to 23 Dec, name corrected, checked against the assignment for copied phrases (none). New docs/demo-script.md (8-minute walkthrough, Q&A, screenshot list). docs/README index; CLAUDE.md schema-load command made PowerShell-safe. QA round 1 FAIL (PowerShell can't use `<`; venv activate blocked by script policy; a demo step would delete a GST certificate), all fixed. QA round 2 FAIL (full-path mysql command missing), fixed with QA's tested command. Screenshots: Angad takes 7, named in demo-script.md. Waiting for Angad's Gate 2. |
 
 ## Done
 
@@ -40,10 +38,18 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T6c | Detail page with document view/download | frontend-dev | `claude/T6c-detail-page` | 15 | QA round 1 FAIL (2 low-severity bugs: dot-id path trick `/vendors/..`; long name without spaces not wrapping), fixed: only all-digit ids are sent to the server, names wrap. QA round 2 PASS, 1900/1900 tests, three runs, lint and build clean. "Vendor created." cleared after the first view; "!" kept before field errors. Merged 2026-12-23. |
 | T6e | Simplify the script/style matcher in frontend/src/validation.js | frontend-dev | `claude/T6e-simple-matcher` | 16 | Angad decided 2026-12-23. The matcher is one regex copied from the backend's pattern; validation.js went from 365 to 308 lines. Accepted differences from Python on crafted rare-Unicode input are recorded in CLAUDE.md and in known-difference test tables. QA round 1 PASS, 1891/1891 tests on two runs. PR 16 also fixed the user's name to Angad across the repo. Merged 2026-12-23. |
 | T6d | Edit vendor form | frontend-dev | `claude/T6d-edit-vendor` | 17 | Angad split T6d on 2026-12-23 (edit = T6d, delete = T6f). Edit page at /vendors/:id/edit, reusing VendorForm with an `existing` prop; the edit document rules copy the backend's check_edit_files. Angad's GST note ("Saving will delete the GST certificate on file."). "Vendor updated." shows once. StatusBadge moved to components/. QA round 1 PASS, no defects, 2282/2282 tests on 3 runs. A follow-up commit sped up three slow developer tests (about 3 s to under 0.8 s), verified with 2 more full runs. Merged 2026-12-23. |
+| T6f | Delete vendor with confirmation | frontend-dev | `claude/T6f-delete-vendor` | 18 | A React confirmation panel on the detail page (role=alertdialog, focus on Cancel, Escape closes). After the delete it goes to the list with replace, so Back skips the deleted vendor. "Vendor deleted." / "This vendor was already deleted." shown once on the list. api.js got a sendRequest/requestJson split for the 204. QA round 1 PASS, no defects: 2394/2394 tests on 3 runs, lint and build clean. Merged 2026-12-23. |
+| T6 | React frontend | frontend-dev | | | All parts merged (PRs 12, 13, 15, 16, 17, 18). |
 
 Non-task PRs: PR 14 "Code standards" (readable, plain code; no TypeScript), branch `claude/code-standards`, merged 2026-12-23.
 
 ## Standups
+
+### 2026-12-23 (late night)
+
+- **Done since last standup:** PR 18 (T6f) merged; T6 done. T7 docs written: README rewrite, frontend/README, discussion doc, demo script, docs index. QA round 1 FAIL (PowerShell setup, demo step), fixed; round 2 FAIL (mysql full path), fixed.
+- **Doing next:** Gate 2 and PR for T7; Angad takes 7 screenshots. T8 (bonus) on 2026-12-24.
+- **Blocked:** nothing.
 
 ### 2026-12-23 (night)
 
