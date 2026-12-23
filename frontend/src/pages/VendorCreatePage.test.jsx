@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
@@ -35,16 +35,19 @@ function deferred() {
 }
 
 // Fill every required field with a valid value, and choose a PAN card.
+// fireEvent.change sets each text field in one event; user.type sends one per
+// letter, which made these tests slow enough to near Vitest's 5 s limit.
 async function fillValid(user, { gst = '' } = {}) {
-  await user.type(field('Vendor name'), 'Acme Traders')
-  await user.type(field('Email'), 'contact@acme.co.in')
-  await user.type(field('Phone'), '+91 98765 43210')
-  await user.type(field('PAN number'), 'abcde1234f')
-  if (gst) await user.type(field('GST number'), gst)
+  const set = (label, value) => fireEvent.change(field(label), { target: { value } })
+  set('Vendor name', 'Acme Traders')
+  set('Email', 'contact@acme.co.in')
+  set('Phone', '+91 98765 43210')
+  set('PAN number', 'abcde1234f')
+  if (gst) set('GST number', gst)
   await user.selectOptions(field('Category'), 'Logistics')
-  await user.type(field('Address'), '12 MG Road')
-  await user.type(field('City'), 'Pune')
-  await user.type(field('Pincode'), '411001')
+  set('Address', '12 MG Road')
+  set('City', 'Pune')
+  set('Pincode', '411001')
   await user.upload(field('PAN card copy'), pdf())
 }
 
