@@ -431,7 +431,7 @@ describe('stripHtml / cleanText match Python', () => {
   })
 })
 
-// Known differences from Python (accepted by Dhruv 2026-12-23).
+// Known differences from Python (accepted by Angad 2026-12-23).
 //
 // JavaScript reads three parts of the copied pattern differently from
 // Python: İ/ı/ſ in the tag name, a non-English letter or digit right after
@@ -467,7 +467,7 @@ const KNOWN_DIFFERENCES = [
   ['lL<\u017ftyle>ipt></\u017ftyle>L<script>>I><b>>\u0436\u017f', 'lLL>I>>\u0436\u017f', 'lLipt>L>I>>\u0436\u017f'],
 ]
 
-describe('known differences from Python (accepted by Dhruv 2026-12-23)', () => {
+describe('known differences from Python (accepted by Angad 2026-12-23)', () => {
   it.each(KNOWN_DIFFERENCES.map((row) => [show(row[0]), row]))('%s: the browser keeps its own answer', (_label, [raw, python, browser]) => {
     expect(stripHtml(raw)).toBe(browser)
     expect(cleanText(raw)).toBe(browser)

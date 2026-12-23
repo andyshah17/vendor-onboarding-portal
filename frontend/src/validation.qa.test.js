@@ -803,7 +803,7 @@ const PYTHON_ROWS =
   ["name", "<style>x</\u017ftyle>ab", "xab", {}],
   ["name", "<script\u0345>x</script>ab", "__absent__", {"name": "Vendor name must be at least 3 characters."}]
 ]
-// Known differences from Python (accepted by Dhruv 2026-12-23).
+// Known differences from Python (accepted by Angad 2026-12-23).
 //
 // The browser's script/style matcher is now a plain copy of Python's
 // pattern, and JavaScript reads three parts of it differently:
@@ -858,7 +858,7 @@ describe('validation.js matches validation.py (differential, Python results hard
   })
 })
 
-describe('known differences from Python (accepted by Dhruv 2026-12-23)', () => {
+describe('known differences from Python (accepted by Angad 2026-12-23)', () => {
   it.each(KNOWN_DIFFERENCES.map((row) => [label(row[0]), row]))(
     'name = %s: the browser keeps its own answer',
     (_shown, [value, python, browser]) => {
