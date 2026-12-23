@@ -296,7 +296,9 @@ describe('QA detail: the way in from the list and the form', () => {
     await user.click(screen.getByRole('button', { name: /^Save/ }))
 
     await screen.findByRole('heading', { level: 1, name: /Vendor number 21/ }, { timeout: 4000 })
-    expect(where()).toBe('/vendors/21 null')
+    // React Router runs navigations as transitions, so the vendor can show
+    // a moment before the history entry loses its state: wait for it.
+    await waitFor(() => expect(where()).toBe('/vendors/21 null'))
     expect(screen.getByRole('status')).toHaveTextContent('Vendor created.')
   })
 })
