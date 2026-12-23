@@ -1,16 +1,23 @@
 // QA round 2 (T6b): stripHtml / cleanText must match backend strip_html /
-// clean_text after the "Python case rules" rewrite (commit 9817ac7).
-//
-// Rows: [raw, Python strip_html(raw), Python clean_text(raw)], produced by
-// the real backend/app/validation.py (Python 3.14). 48 hand-written cases
-// (nested and repeated blocks, unclosed openers before a valid block, mixed
-// İ/ı/ſ in both tags, whitespace before ">", several loop passes) and 400
-// seeded random strings built from tag fragments.
+// clean_text. Updated in T6e QA for the simpler script/style matcher.
 import { describe, expect, it } from 'vitest'
 import { cleanText, stripHtml, validateVendor } from './validation'
 
-// Generated from Python; do not edit by hand.
-const PYTHON_STRIP_ROWS = 
+// How PYTHON_STRIP_ROWS was made: generated on 2026-12-23 (T6b QA round 2)
+// by a one-off QA script, not kept in the repo. It ran each input through
+// strip_html() and clean_text() from backend/app/validation.py with
+// Python 3.14.0 and printed the rows as JSON.
+// Each row: [raw, Python strip_html(raw), Python clean_text(raw)].
+// Inputs: 48 hand-written cases (nested and repeated blocks, unclosed
+// openers before a valid block, mixed İ/ı/ſ in both tags, whitespace before
+// ">", several loop passes), then 400 seeded random strings glued together
+// from tag fragments.
+// Do not edit rows by hand; to check one, run strip_html() in Python.
+// Change on 2026-12-23 (T6e QA): 49 rows the browser now handles
+// differently on purpose were taken out (12 hand-written, 37 random).
+// The 12 hand-written ones and 3 of the random ones are in
+// KNOWN_DIFFERENCES below.
+const PYTHON_STRIP_ROWS =
 [
   ["<script>a</script><script>b</script>Z", "Z", "Z"],
   ["<script>a<script>b</script>c</script>Z", "cZ", "cZ"],
@@ -18,21 +25,12 @@ const PYTHON_STRIP_ROWS =
   ["<script>x</style>y<style>z</script>Q</style>W", "QW", "QW"],
   ["<scr<script>x</script>ipt>y</script>Z", "yZ", "yZ"],
   ["<<script>x</script>script>y</script>Z", "yZ", "yZ"],
-  ["<scr\u0130pt>x</SCR\u0130PT>Z", "Z", "Z"],
-  ["<scr\u0130pt>x</scrIpt>Z", "Z", "Z"],
-  ["<scrIpt>x</scr\u0130pt>Z", "Z", "Z"],
   ["<scr\u0131pt>x</scrIpt>Z", "xZ", "xZ"],
-  ["<scr\u0131pt>x</scr\u0131pt>Z", "Z", "Z"],
-  ["<\u017fcr\u0131pt>x</\u017fcr\u0131pt>Z", "Z", "Z"],
   ["<\u017fcr\u0131pt>x</scr\u0131pt>Z", "xZ", "xZ"],
   ["<Style>x</\u017ftyle></Style>Z", "Z", "Z"],
-  ["<\u017ftyle>x</\u017ftyle>Z", "Z", "Z"],
   ["<\u017ftyle>x</style>Z", "xZ", "xZ"],
   ["<STYLE>x</\u017fTYLE>Z", "xZ", "xZ"],
-  ["<script>x</script \t\n\u001c\u3000>Z", "Z", "Z"],
   ["<script>x</script\u200b>Z", "xZ", "xZ"],
-  ["<script>x</script\ufeff>Z", "xZ", "xZ"],
-  ["<script>x</script\u0085\u00a0>Z", "Z", "Z"],
   ["<scri<b>pt>x</scri</b>pt>Z", "Z", "Z"],
   ["<s<s<s<b>>>cript>x</script>Z", "xZ", "xZ"],
   ["<script><script><script>x</script></script></script>Z", "Z", "Z"],
@@ -40,9 +38,6 @@ const PYTHON_STRIP_ROWS =
   ["<script\u0436>x</script\u0436>Z", "xZ", "xZ"],
   ["<script_>x</script>Z", "xZ", "xZ"],
   ["<script1>x</script>Z", "xZ", "xZ"],
-  ["<script\u00b2>x</script>Z", "xZ", "xZ"],
-  ["<scr\u0130pt>x</scr\u0131pt>Z</scr\u0130pt>Y", "Y", "Y"],
-  ["<scr\u0131pt>x</scr\u0130pt>Z</scr\u0131pt>Y", "Y", "Y"],
   ["<scr\u0130pt>x</scri\u0307pt>Z", "xZ", "xZ"],
   ["<scriptx>a</script><script>b</script>Z", "aZ", "aZ"],
   ["<script>a</scriptx><script>b</script>Z", "Z", "Z"],
@@ -60,7 +55,6 @@ const PYTHON_STRIP_ROWS =
   ["<script>x</script>>Z", ">Z", ">Z"],
   ["<style>x</style><style>y</styl>Z", "yZ", "yZ"],
   ["<scr<scr<b>ipt>ipt>x</scr<b>ipt>Z", "<scrZ", "<scrZ"],
-  ["\t<\u017ftyle></SCRIPT ></scr\u0131pt>\u0345YIl<style>S \u0436\u0436<b>c<scr<script>S<scr\u0130pt><<b>_T</SCRIPT >\u0085</\u017ftyle>\u0085rc\u0131", "\t\u0085rc\u0131", "rc\u0131"],
   ["\tC1</SCRIPT >p \u0436</script>\t<scr\te<scr<style></b>E<\u0131St\ny", "\tC1p \u0436\t<scr\te<scrE<\u0131St\ny", "C1p \u0436\t<scr\te<scrE<\u0131St\ny"],
   ["\tC\u0130E</script>rr ", "\tC\u0130Err ", "C\u0130Err"],
   ["\tI\u0085<P/<b>e\tSipt>", "\tI\u0085", "I"],
@@ -76,9 +70,7 @@ const PYTHON_STRIP_ROWS =
   ["\n</style>\u017f<style>ipt></b>>T/\u0131l\u00a0<scr\u0130pt><scr\u0130pt>c</style>\u0085<style> c/", "\n\u017f\u0085 c/", "\u017f\u0085 c/"],
   ["\n<b>\t </scr\u0131pt>>sc\u0436xP<style>\u001c\t", "\n\t >sc\u0436xP\u001c\t", ">sc\u0436xP"],
   ["\nCPipt>1i\u0130<c<\u0130<style>\u0345c<scr\u0130pt>Pyr<scr\u0130pt>/", "\nCPipt>1i\u0130<c<\u0130\u0345cPyr/", "CPipt>1i\u0130<c<\u0130\u0345cPyr/"],
-  ["\nL<\u017ftyle>\u0436P<scr</\u017ftyle><b></SCRIPT ></b>ipt><b></scr\u0131pt>1\u0085s", "\nLipt>1\u0085s", "Lipt>1\u0085s"],
   ["\n_/</SCRIPT >tY<style>1<b>/It\u0085i<scr", "\n_/tY1/It\u0085i<scr", "_/tY1/It\u0085i<scr"],
-  ["\ni1\u00a0<E\u0085\u04361sE<scrr</SCRIPT ><\u017ftyle><script>tipt></\u017ftyle>", "\ni1\u00a0<E\u0085\u04361sE<scrr", "i1\u00a0<E\u0085\u04361sE<scrr"],
   ["\nl\u0085\u0085cRy\u0085\u017fI\u0345</b>\u0085<\u017ftyle>p/<b>l", "\nl\u0085\u0085cRy\u0085\u017fI\u0345\u0085p/l", "l\u0085\u0085cRy\u0085\u017fI\u0345\u0085p/l"],
   ["\u001c\u001c </T</scr\u0131pt>r</\u017ftyle>lE>t\u0131\u00a0l<scr\u0130pt></scr\u0131pt>\nc<script><b>P\u0345<Ci T", "\u001c\u001c t\u0131\u00a0l\ncP\u0345<Ci T", "t\u0131\u00a0l\ncP\u0345<Ci T"],
   ["\u001c</style>TT_\u0130Tr/ipt>_l\u0345\u0131Yipt>sI>\u0436e", "\u001cTT_\u0130Tr/ipt>_l\u0345\u0131Yipt>sI>\u0436e", "TT_\u0130Tr/ipt>_l\u0345\u0131Yipt>sI>\u0436e"],
@@ -106,12 +98,10 @@ const PYTHON_STRIP_ROWS =
   ["/_\t\u0345\u0436<\u017ftyle></\u017ftyle>I\u00a0Cci<scr\t <script>Ye/ipt><style></\u017ftyle>P", "/_\t\u0345\u0436I\u00a0CciP", "/_\t\u0345\u0436I\u00a0CciP"],
   ["/e>\u0131</scr\u0131pt>Tt\u017fsc</b>t", "/e>\u0131Tt\u017fsct", "/e>\u0131Tt\u017fsct"],
   ["/ipt><scr\u0130pt>PeI\u017f</\u017ftyle><style>R\u0130\t</scr\u0131pt>\u0085", "/ipt>PeI\u017fR\u0130\t\u0085", "/ipt>PeI\u017fR\u0130"],
-  ["/ySt1iL</style>TR\u0085<scr\u0130pt>\t>Ps<script></SCRIPT ><script>", "/ySt1iLTR\u0085", "/ySt1iLTR"],
   ["/\u0345exYyt\u0345</scr\u0131pt>y</style><style>>\u00a0eC\u017feeS</b>tp", "/\u0345exYyt\u0345y>\u00a0eC\u017feeStp", "/\u0345exYyt\u0345y>\u00a0eC\u017feeStp"],
   ["1</script><script><scr\u0085<style>\u0130y<<scr\u0130pt>crLC\u0130<</SCRIPT >\u0085</SCRIPT >Et_", "1\u0085Et_", "1\u0085Et_"],
   ["1<\u017ftyle></script></script>\u0436<b><script>CP\u03451</script></SCRIPT >lrPL/c1</scr\u0131pt>L", "1\u0436lrPL/c1L", "1\u0436lrPL/c1L"],
   ["1y<scr<T\u0085L<scr\u0345Y t<script>c<\n</script>\u00a0cPLS", "1y<scr<T\u0085L<scr\u0345Y t\u00a0cPLS", "1y<scr<T\u0085L<scr\u0345Y t\u00a0cPLS"],
-  ["</SCRIPT >\t\nt\u017f<scr\u0130pt>x<b>Ysr\u0130S<</script></SCRIPT >x<b>I<style>E</style>r<b>Y<\u017ftyle>i", "\t\nt\u017fxIrYi", "t\u017fxIrYi"],
   ["</SCRIPT >1S\u001cELeR<b>sSL\u017f", "1S\u001cELeRsSL\u017f", "1S\u001cELeRsSL\u017f"],
   ["</SCRIPT ></SCRIPT ></b>\tp_<scr\u0130pt>", "\tp_", "p_"],
   ["</SCRIPT ><script></script>xE\u0131</style></scr\u0131pt>", "xE\u0131", "xE\u0131"],
@@ -123,7 +113,6 @@ const PYTHON_STRIP_ROWS =
   ["</SCRIPT >\u00a0iipt>_</b>\nT<script>l P", "\u00a0iipt>_\nTl P", "iipt>_\nTl P"],
   ["</SCRIPT >\u0130\u0345S\u0085\t\u0436\u00a0\u0085\u00a0Y</script></script><style>_</\u017ftyle>r\u0085</style>\u0131\u0345<\u017ftyle>xE\u0085 1\u017f<ipt>", "\u0130\u0345S\u0085\t\u0436\u00a0\u0085\u00a0Y\u0131\u0345xE\u0085 1\u017f", "\u0130\u0345S\u0085\t\u0436\u00a0\u0085\u00a0Y\u0131\u0345xE\u0085 1\u017f"],
   ["</b><b>Y >I\u00a0Pc\u017f</\u017ftyle>\u017fPIyT</\u017ftyle>\u0085t\nI\u0345\u017f", "Y >I\u00a0Pc\u017f\u017fPIyT\u0085t\nI\u0345\u017f", "Y >I\u00a0Pc\u017f\u017fPIyT\u0085t\nI\u0345\u017f"],
-  ["</b><scr\u0130pt>/_E</style>t</style>\u0131\u017f</SCRIPT >r</SCRIPT >\n\u00a0</SCRIPT >Y\tLxsipt></b>\u017f>", "r\n\u00a0Y\tLxsipt>\u017f>", "r\n\u00a0Y\tLxsipt>\u017f>"],
   ["</b><style>pC<\u017ftyle>rpipt>x<style>S<\u017ftyle>T<script><scr\u0130pt>s</b>/cI \u0345ye<script>", "pCrpipt>xSTs/cI \u0345ye", "pCrpipt>xSTs/cI \u0345ye"],
   ["</b>\u00a0E<scrp\u00a0\u001c\u001cc\u0085\u0130RcS<xt<style><</style>T>c<style><\u017ftyle>", "\u00a0E<scrp\u00a0\u001c\u001cc\u0085\u0130RcSc", "E<scrp\u00a0\u001c\u001cc\u0085\u0130RcSc"],
   ["</b>\u0436r</SCRIPT >\u00a0<script><scrcR>\u017f</\u017ftyle>lS<scr\u0130pt>\u001cc", "\u0436r\u00a0\u017flS\u001cc", "\u0436r\u00a0\u017flS\u001cc"],
@@ -136,7 +125,6 @@ const PYTHON_STRIP_ROWS =
   ["</scr\u0131pt>Pipt></style>I</style>\u0345c\u0131/ipt>P</b>1c</scr\u0131pt>P<b><script>\u0130t<<\u017ftyle>y", "Pipt>I\u0345c\u0131/ipt>P1cP\u0130t<y", "Pipt>I\u0345c\u0131/ipt>P1cP\u0130t<y"],
   ["</scr\u0131pt>\u017f</script></\u017ftyle></style><\u017ftyle>_xP\u0436_e<script>RP\u001c\u017f\u0436 \u0345ipt>tLR\u0085", "\u017f_xP\u0436_eRP\u001c\u017f\u0436 \u0345ipt>tLR\u0085", "\u017f_xP\u0436_eRP\u001c\u017f\u0436 \u0345ipt>tLR"],
   ["</style>\t</SCRIPT >SyC\u001c\u0345E</scr\u0131pt>\u0085S/YIY<scr\u0130pt>r\u0345\u00a0l\u0085\u0436\n <\u017ftyle>I", "\tSyC\u001c\u0345E\u0085S/YIYr\u0345\u00a0l\u0085\u0436\n I", "SyC\u001c\u0345E\u0085S/YIYr\u0345\u00a0l\u0085\u0436\n I"],
-  ["</style> <b>E<scr</scr\u0131pt>r</\u017ftyle> _<\u017ftyle>\u017f<scr\u0130pt>\u0131</style>\t</SCRIPT >C\n\u017f</SCRIPT >\u0130<style>E", " E<scrr _\u017fC\n\u017f\u0130E", "E<scrr _\u017fC\n\u017f\u0130E"],
   ["</style></SCRIPT >\u0085C\u0345S\u017fL\u0130tT<<script>_<scr\u0130pt>YtI<style><b>\u00a0LYY\t </scr\u0131pt>y\u0085", "\u0085C\u0345S\u017fL\u0130tT<_YtI\u00a0LYY\t y\u0085", "C\u0345S\u017fL\u0130tT<_YtI\u00a0LYY\t y"],
   ["</style></\u017ftyle>\u0085iY</scr\u0131pt>\tP\u0131\u017f\u001cy\u0130</b>\u0436</scr\u0131pt>Et>YI\u001c\u001c", "\u0085iY\tP\u0131\u017f\u001cy\u0130\u0436Et>YI\u001c\u001c", "iY\tP\u0131\u017f\u001cy\u0130\u0436Et>YI"],
   ["</style><\u017ftyle>\u001c\u017fx", "\u001c\u017fx", "\u017fx"],
@@ -155,19 +143,14 @@ const PYTHON_STRIP_ROWS =
   ["<<scr\u0130pt></style>_LYL_", "<_LYL_", "<_LYL_"],
   ["<> ipt>p</b>\u0131<style>Cy</\u017ftyle>\u001cI</style>\u00a0</\u017ftyle>\u001crSR<<scr\u0130pt>", " ipt>p\u0131\u00a0\u001crSR<", "ipt>p\u0131\u00a0\u001crSR<"],
   ["<></script>\u0436</style>\u00851</\u017ftyle>", "\u0436\u00851", "\u0436\u00851"],
-  ["<Sipt>rREC</SCRIPT > \u001c\u0345<scr\u0130pt>\u0131</scr\u0131pt></SCRIPT ></script></SCRIPT >Y\u00a0\tYsp_\u001c", "rREC \u001c\u0345Y\u00a0\tYsp_\u001c", "rREC \u001c\u0345Y\u00a0\tYsp_"],
   ["<b>\u001cl>\u001cC\u00a0/crps<script>", "\u001cl>\u001cC\u00a0/crps", "l>\u001cC\u00a0/crps"],
   ["<b> L<scrre1E<style>>\u0345 P<script>", " L\u0345 P", "L\u0345 P"],
   ["<b><style>_</scr\u0131pt>CpCP", "_CpCP", "_CpCP"],
-  ["<b>></SCRIPT ></style></scr\u0131pt><b>\n/\ts<\u017ftyle>r\u0345\u0436<style></\u017ftyle><script>\u0130<", ">\n/\ts\u0130<", ">\n/\ts\u0130<"],
   ["<b>TTt\u00a0\u0131</SCRIPT ></style>I\t\u0345\u001c\u0131", "TTt\u00a0\u0131I\t\u0345\u001c\u0131", "TTt\u00a0\u0131I\t\u0345\u001c\u0131"],
   ["<b>_tLEi\u017f/</b>\u017f<scrYE<SSL\n<scr\u0130pt>L", "_tLEi\u017f/\u017f<scrYE<SSL\nL", "_tLEi\u017f/\u017f<scrYE<SSL\nL"],
-  ["<b>s<\u017ftyle><style>Y_I</style><scr\u0131IC\u0436</\u017ftyle>Lt</scr\u0131pt>\u00a0", "sLt\u00a0", "sLt"],
   ["<b>\u0131L<scr\u0130pt>\tIRexipt><\u017ftyle><scr\u0130pt></Y\u0130r<script>e<\u017ftyle>ipt><script>>", "\u0131L\tIRexipt>>", "\u0131L\tIRexipt>>"],
-  ["<b>\u0436\u017f1</style>ecExPipt><\u017ftyle>1ipt>P e<style>p\u017fe/\u0436\u0345_IC</\u017ftyle>E", "\u0436\u017f1ecExPipt>E", "\u0436\u017f1ecExPipt>E"],
   ["<i</style></style>eY\u017fC<b>T", "<ieY\u017fCT", "<ieY\u017fCT"],
   ["<scr\t/R\u0130<script>ipt>>L1\n<script></SCRIPT >\u0130Ps1eil</scr\u0131pt>\u0345I</style>_</b>sS", "<scr\t/R\u0130\u0130Ps1eil\u0345I_sS", "<scr\t/R\u0130\u0130Ps1eil\u0345I_sS"],
-  ["<scr1CTlt<b><b></SCRIPT ><scr\u0130pt><scr<style></script>", "<scr1CTlt", "<scr1CTlt"],
   ["<scrL1tcISi\u0130</SCRIPT >\u001c<style>p\u017fp\u001cscc\u0085\u001c<b>", "<scrL1tcISi\u0130\u001cp\u017fp\u001cscc\u0085\u001c", "<scrL1tcISi\u0130\u001cp\u017fp\u001cscc"],
   ["<scrSyeI>\u0085\u0130</\u017ftyle></script>Yr</\u017ftyle>\txE\u0085R\u00a0xl\u001c_</SCRIPT >\u017f<\u017ftyle>\u0085\u0130", "\u0085\u0130Yr\txE\u0085R\u00a0xl\u001c_\u017f\u0085\u0130", "\u0130Yr\txE\u0085R\u00a0xl\u001c_\u017f\u0085\u0130"],
   ["<scrTe<scr\u0130pt>1\u0131\u0131/l<scrL<b>", "<scrTe1\u0131\u0131/l<scrL", "<scrTe1\u0131\u0131/l<scrL"],
@@ -192,19 +175,12 @@ const PYTHON_STRIP_ROWS =
   ["<scr\u0130pt>\u001c\u0345>iER>C_cI\u0345Y>/ipt>S</style>", "\u001c\u0345>iER>C_cI\u0345Y>/ipt>S", "\u0345>iER>C_cI\u0345Y>/ipt>S"],
   ["<scr\u0130pt></b></\u017ftyle>ei\n\tY</style>", "ei\n\tY", "ei\n\tY"],
   ["<scr\u0130pt><b>R\nTipt></\u017ftyle><scr\u0130pt>\n</style>\u001c\u0131ty</\u017ftyle><script>\t\tr\u001c\u00a0\u01311\u0131<scr\n", "R\nTipt>\n\u001c\u0131ty\t\tr\u001c\u00a0\u01311\u0131<scr\n", "R\nTipt>\n\u001c\u0131ty\t\tr\u001c\u00a0\u01311\u0131<scr"],
-  ["<scr\u0130pt>E</b></script>\t Y<\u017ftyle>1i/\nEl<script><style>E\u00a01l</scr\u0131pt>iRT</scr\u0131pt><scr", "\t Y1i/\nElE\u00a01liRT<scr", "Y1i/\nElE\u00a01liRT<scr"],
-  ["<scr\u0130pt>T/x</SCRIPT ></script></b>\u0085</SCRIPT >\u0085<b>\u017fs</scr\u0131pt><\u017ftyle> \nP\u0345Y<script></scr\u0131pt>\u0436x_\u0345c</scr\u0131pt>", "\u0085\u0085\u017fs \nP\u0345Y\u0436x_\u0345c", "\u017fs \nP\u0345Y\u0436x_\u0345c"],
   ["<scr\u0130pt>_yl\u0131_<\u017ftyle><scr\u0130pt>\u0345\t", "_yl\u0131_\u0345\t", "_yl\u0131_\u0345"],
-  ["<scr\u0130pt>clT<b>>\u0085l\u0131\u0130\u0130\tP</SCRIPT ><script>\u0436<\u017ftyle>_<\u017ftyle>", "\u0436_", "\u0436_"],
-  ["<scr\u0130pt>eP\t\n\u0345<scr\u0130pt></style>ipt>rYTL\tC</SCRIPT >P<", "P<", "P<"],
-  ["<scr\u0130pt>\u0085\u0345>eT\u00a0\n\u0345c\u0131</SCRIPT >ipt>1iEi</b>\u00a0/\u001c<sCx", "ipt>1iEi\u00a0/\u001c<sCx", "ipt>1iEi\u00a0/\u001c<sCx"],
   ["<scr\u0131\n\u0130e\u00a0\u0345\u001c\u0345c/<b>S<\u00a0C/RPR/<scr\u0130pt><scrts", "<scr\u0131\n\u0130e\u00a0\u0345\u001c\u0345c/S<\u00a0C/RPR/<scrts", "<scr\u0131\n\u0130e\u00a0\u0345\u001c\u0345c/S<\u00a0C/RPR/<scrts"],
-  ["<scr\u0436T<scr<scr\u0130pt>Lix<\u017ftyle>\t\u0131\u0130\t</script>\n<scr\u0130pt>t</SCRIPT > /", "<scr\u0436T<scr\n /", "<scr\u0436T<scr\n /"],
   ["<style>\nipt>\u017f<scrP<\u017ftyle>\u001c\u0436R\u0131_<b>/<\u017ftyle>\u00a0R", "\nipt>\u017f<scrP\u001c\u0436R\u0131_/\u00a0R", "ipt>\u017f<scrP\u001c\u0436R\u0131_/\u00a0R"],
   ["<style>/P </script><\u0345 E</SCRIPT >l\u0130", "/P <\u0345 El\u0130", "/P <\u0345 El\u0130"],
   ["<style>1\u0345T\u0345\u017f", "1\u0345T\u0345\u017f", "1\u0345T\u0345\u017f"],
   ["<style></b><<b>\u017fr<scr\u0130pt>Ri\u0130\nET e<script>yYL\u0085le</\u017ftyle>xc</style></script>E<scr\n", "E<scr\n", "E<scr"],
-  ["<style><b>LI1<\u017ftyle>\t<\u017ftyle><scr\u0130pt>\u0345</\u017ftyle>r<\u017ftyle>e</\u017ftyle>tyS", "LI1rtyS", "LI1rtyS"],
   ["<style><script>\u0085r\u017f\u00a0</style>\u0085_\u0436Y1</script>\u001c\u00a0\u0436>", "\u0085_\u0436Y1\u001c\u00a0\u0436>", "_\u0436Y1\u001c\u00a0\u0436>"],
   ["<style><scr\u0436>x\u0130y\tx\u0130><tl<b><scr\u001c</\u017ftyle>C<\u017ftyle>/\u001cR\n", "x\u0130y\tx\u0130><tl<scr\u001cC/\u001cR\n", "x\u0130y\tx\u0130><tl<scr\u001cC/\u001cR"],
   ["<style>R\u0345 C/sI</script>Lipt>", "R\u0345 C/sILipt>", "R\u0345 C/sILipt>"],
@@ -217,7 +193,6 @@ const PYTHON_STRIP_ROWS =
   ["<\u017ftyle><scr</b>_rss\t\u017fp<scrPyLE ", "<scr_rss\t\u017fp<scrPyLE ", "<scr_rss\t\u017fp<scrPyLE"],
   ["<\u017ftyle><scryP</b><scr_<script>\u0131</scr\u0131pt>_ipt>e\u0345s\u001c_", "<scryPe\u0345s\u001c_", "<scryPe\u0345s\u001c_"],
   ["<\u017ftyle>C</b>\u0130><b>sL</style></scr\u0131pt>\u0130Lx<style>Es\tS", "C\u0130>sL\u0130LxEs\tS", "C\u0130>sL\u0130LxEs\tS"],
-  ["<\u017ftyle>P\u001c</b></SCRIPT >>R<\u017ftyle>\u0436t\u0436RI</\u017ftyle>p\tl\u017f\u0345", "p\tl\u017f\u0345", "p\tl\u017f\u0345"],
   ["<\u017ftyle>P_i\u0085", "P_i\u0085", "P_i"],
   ["<\u017ftyle>R\u00a0\u017fl</SCRIPT >\teI<scr<script></script>ep<style>\u0345</SCRIPT >\u001cTy<script>P", "R\u00a0\u017fl\teI<screp\u0345\u001cTyP", "R\u00a0\u017fl\teI<screp\u0345\u001cTyP"],
   ["<\u017ftyle>T<scrEx\n\t <script>L\te<\u017ftyle>sp El", "T<scrEx\n\t L\tesp El", "T<scrEx\n\t L\tesp El"],
@@ -237,17 +212,13 @@ const PYTHON_STRIP_ROWS =
   [">xSipt>R</script>\u0436", ">xSipt>R\u0436", ">xSipt>R\u0436"],
   [">\u0131\u00a0</b>LY<b></\u017ftyle>P<\u017ftyle>ipt>c\u0131T1\u001cxcp\u0085", ">\u0131\u00a0LYPipt>c\u0131T1\u001cxcp\u0085", ">\u0131\u00a0LYPipt>c\u0131T1\u001cxcp"],
   [">\u017f<style>Rx1\t\ty1</\u017ftyle>TRp", ">\u017fRx1\t\ty1TRp", ">\u017fRx1\t\ty1TRp"],
-  [">\u017f\u0131</SCRIPT >s<\u017ftyle></style>/\u001ci</\u017ftyle>\u001c_r</b><\u017ftyle>xrYry\u017fT<\u017ftyle>t", ">\u017f\u0131s\u001c_rxrYry\u017fTt", ">\u017f\u0131s\u001c_rxrYry\u017fTt"],
   [">\u0436TiL</style> \u0130", ">\u0436TiL \u0130", ">\u0436TiL \u0130"],
   ["C1Tr<b>SCS<style>", "C1TrSCS", "C1TrSCS"],
   ["C</scr\u0131pt>L<b><scr\u0130pt> \u001cLLSE\u0345\t_I<\u017ftyle>\u001cSR\n<b>", "CL \u001cLLSE\u0345\t_I\u001cSR\n", "CL \u001cLLSE\u0345\t_I\u001cSR"],
-  ["C<scrS\tY<scr\u0130pt>e<\u017ftyle>rx\u001c\u0085r<script>\u0436yx</SCRIPT >\u0131<style>", "C<scrS\tY\u0131", "C<scrS\tY\u0131"],
   ["C><E<b>il</script>>/\u0131ErY<scri</style>y><\u017ftyle></script>pLc<<script><es", "C>/\u0131ErYpLc<<es", "C>/\u0131ErYpLc<<es"],
   ["CRyi</scr\u0131pt>xsSipt>\u001c\u0436y<\u017ftyle>i", "CRyixsSipt>\u001c\u0436yi", "CRyixsSipt>\u001c\u0436yi"],
-  ["CSCYxY<scr\u0130pt>eE<scr</script>", "CSCYxY", "CSCYxY"],
   ["Ct</script>ipt>C", "Ctipt>C", "Ctipt>C"],
   ["C\u0130tY\u017fIxp/</scr\u0131pt></scr\u0131pt>s<scr</SCRIPT >t\u001csSl</style>/y</b>", "C\u0130tY\u017fIxp/s<scrt\u001csSl/y", "C\u0130tY\u017fIxp/s<scrt\u001csSl/y"],
-  ["E\n<\u017ftyle>_\u0345<scr\u0130pt><scr\u0345Pi</style><script></b>i<scriR</\u017ftyle></script>s</\u017ftyle>/lepR", "E\ns/lepR", "E\ns/lepR"],
   ["E<r\u0085</scr\u0131pt>SeC<scr\u01311 </b></\u017ftyle></script><scr/cYY</script>eI x", "E<r\u0085SeC<scr\u01311 <scr/cYYeI x", "E<r\u0085SeC<scr\u01311 <scr/cYYeI x"],
   ["EI<b>L>CP\u0131\tS\n", "EIL>CP\u0131\tS\n", "EIL>CP\u0131\tS"],
   ["ES</SCRIPT ></\u017ftyle><\u00a0 _I</style><scr\u0130pt>x</\u017ftyle>\u0085</b><b><scr<b><scr><scr", "ES<\u00a0 _Ix\u0085<scr<scr", "ES<\u00a0 _Ix\u0085<scr<scr"],
@@ -268,19 +239,16 @@ const PYTHON_STRIP_ROWS =
   ["Lc<b>\ntLe", "Lc\ntLe", "Lc\ntLe"],
   ["P\nYx\n<\u017ftyle>1p<\u0131tP", "P\nYx\n1p<\u0131tP", "P\nYx\n1p<\u0131tP"],
   ["P</SCRIPT > c\u0085", "P c\u0085", "P c"],
-  ["P</b>\nxTetrR</b>x </SCRIPT ><scr\u0130pt>/pRR</script>\u0085\u0085</\u017ftyle>\u0130<style>\u0130\t ", "P\nxTetrRx \u0085\u0085\u0130\u0130\t ", "P\nxTetrRx \u0085\u0085\u0130\u0130"],
   ["P<b></style>epe\u017fL\u017f", "Pepe\u017fL\u017f", "Pepe\u017fL\u017f"],
   ["P<style></SCRIPT >\nl<scr_r\u00a0s<scr\u0130x", "P\nl<scr_r\u00a0s<scr\u0130x", "P\nl<scr_r\u00a0s<scr\u0130x"],
   ["P<\u017ftyle><\u017ftyle>\u001csL", "P\u001csL", "P\u001csL"],
   ["P<\u017ftyle>P\u0345<>E", "PP\u0345E", "PP\u0345E"],
   ["P><scr</scr\u0131pt>P</\u017ftyle>I\u00a0tp\u017f<scr", "P><scrPI\u00a0tp\u017f<scr", "P><scrPI\u00a0tp\u017f<scr"],
   ["PR<S</script>c", "PR<Sc", "PR<Sc"],
-  ["P\u0131\u00a0<scrS</style> <\u017ftyle><b><scr\u0130pt>1S<Ssr</script></b> </b>LYe\tS\nC", "P\u0131\u00a0<scrS  LYe\tS\nC", "P\u0131\u00a0<scrS  LYe\tS\nC"],
   ["P\u017f><script>i<\u017ftyle></scr\u0131pt>lLipt>\n_<\u001c\u0436\u0131lx", "P\u017f>ilLipt>\n_<\u001c\u0436\u0131lx", "P\u017f>ilLipt>\n_<\u001c\u0436\u0131lx"],
   ["R\u001cr\u0131IReipt>E<style></script>L</script>sl\ni</script></b>", "R\u001cr\u0131IReipt>ELsl\ni", "R\u001cr\u0131IReipt>ELsl\ni"],
   ["R</style><\u017ftyle>Yr\u00a0tLr</script>>\u0436Rt\u00a0_ipt></scr\u0131pt>ST\nR", "RYr\u00a0tLr>\u0436Rt\u00a0_ipt>ST\nR", "RYr\u00a0tLr>\u0436Rt\u00a0_ipt>ST\nR"],
   ["RCi<script>Tx\u0131\t</style></scr\u0131pt><style>s<b></\u017ftyle><script>EY</SCRIPT >c\u0131", "RCic\u0131", "RCic\u0131"],
-  ["RI CEiS_<\u017ftyle> \u001c_\u0130ipt>x</\u017ftyle>i1>\n<script></SCRIPT ></b>c\u0436\u00a0", "RI CEiS_i1>\nc\u0436\u00a0", "RI CEiS_i1>\nc\u0436"],
   ["Rii_xeP</\u017ftyle>Y</scr\u0131pt>S<scry</SCRIPT ></script></\u017ftyle>t\u017fx\n", "Rii_xePYS<scryt\u017fx\n", "Rii_xePYS<scryt\u017fx"],
   ["R\u0436x</style><\u017ftyle><\u017ftyle>", "R\u0436x", "R\u0436x"],
   ["S\n/\u00a01C\u0130RrL<\u017ftyle><style>\u017fipt>\nLs\u0131", "S\n/\u00a01C\u0130RrL\u017fipt>\nLs\u0131", "S\n/\u00a01C\u0130RrL\u017fipt>\nLs\u0131"],
@@ -288,7 +256,6 @@ const PYTHON_STRIP_ROWS =
   ["S<\n</script></\u017ftyle>cl<script>TP Yce\u0345<script>r", "S<\nclTP Yce\u0345r", "S<\nclTP Yce\u0345r"],
   ["S<b>T\u0131<script>xRIiP<script>Y</SCRIPT >r\tY<style><\u017ftyle>\u001c\nPP", "ST\u0131r\tY\u001c\nPP", "ST\u0131r\tY\u001c\nPP"],
   ["S\u0345<eipt><b>lS\u0436\u017fST<\u017ftyle><\u017ftyle>Y/\u017f<scr\u0130pt></scr\u0131pt>E\u017fTC", "S\u0345lS\u0436\u017fSTY/\u017fE\u017fTC", "S\u0345lS\u0436\u017fSTY/\u017fE\u017fTC"],
-  ["TRs</b>\u0436</\u017ftyle>C</b><scr\u0130pt>\u017f\u001ci\u001cTr</scr\u0131pt><b>\u0131</SCRIPT >\u001c</b>\u0345Y", "TRs\u0436C\u001c\u0345Y", "TRs\u0436C\u001c\u0345Y"],
   ["TS<scr\u0130pt>\t\u001c/\u001c<\u017ftyle>l", "TS\t\u001c/\u001cl", "TS\t\u001c/\u001cl"],
   ["TT\u0345</scr\u0131pt>\u0085</style>xRR</script><\u001c\u0130\u001cipt>\u001cR<script>\u00a0Yis_I/ yY ", "TT\u0345\u0085xRR\u001cR\u00a0Yis_I/ yY ", "TT\u0345\u0085xRR\u001cR\u00a0Yis_I/ yY"],
   ["TlY\u00a0<script>r>Iipt>t</script>Tx</\u017ftyle><scrS<\u017ftyle>", "TlY\u00a0Tx<scrS", "TlY\u00a0Tx<scrS"],
@@ -313,7 +280,6 @@ const PYTHON_STRIP_ROWS =
   ["_r<scr\u0130pt><b>EPs</style> \nir<\u017ftyle>Ccr1\u00a0\u0085<b>R<script></scr\u0131pt>", "_rEPs \nirCcr1\u00a0\u0085R", "_rEPs \nirCcr1\u00a0\u0085R"],
   ["_ri y<style><script></b>p \u001cE<b>y\u0131/<script>\u001cP", "_ri yp \u001cEy\u0131/\u001cP", "_ri yp \u001cEy\u0131/\u001cP"],
   ["c\u001clEr<scrltErrE</script>t\u0085</scr\u0131pt>\u00a0\u0130P", "c\u001clEr<scrltErrEt\u0085\u00a0\u0130P", "c\u001clEr<scrltErrEt\u0085\u00a0\u0130P"],
-  ["c<scr\u0130pt><b> <\u0085T<scr\u0130pt>p</script>iT</script>rrtS\u0085/</style>s<scr", "ciTrrtS\u0085/s<scr", "ciTrrtS\u0085/s<scr"],
   ["cSc\u0085eY</\u017ftyle>TIE\u017f\u00a0<script> E<scr", "cSc\u0085eYTIE\u017f\u00a0 E<scr", "cSc\u0085eYTIE\u017f\u00a0 E<scr"],
   ["cct</scr\u0131pt></scr\u0131pt>r\u017fr\n", "cctr\u017fr\n", "cctr\u017fr"],
   ["ci<\u0436/</b><script>tty", "ci<\u0436/tty", "ci<\u0436/tty"],
@@ -330,8 +296,6 @@ const PYTHON_STRIP_ROWS =
   ["eiEyCp<r<b>e<\u017ftyle>Ci", "eiEyCp<reCi", "eiEyCp<reCi"],
   ["etP </script>c\u00a0t", "etP c\u00a0t", "etP c\u00a0t"],
   ["e\u0345s\u0085<script>\u0436p/</\u017ftyle>y</script>\u017fIp/<style></scr\u0131pt>\u0345\u01301</script> y<scr</b><scr\u0130pt>\u0085c", "e\u0345s\u0085\u017fIp/\u0345\u01301 y<scr\u0085c", "e\u0345s\u0085\u017fIp/\u0345\u01301 y<scr\u0085c"],
-  ["i</script>tl\u00a0<style></scr\u0131pt><style>i\u0085\u0345<scr\u0130pt>ESI<scrRI</SCRIPT >CsY<\u017ftyle></scr\u0131pt></scr\u0131pt></script>ipt>\u0130<b></b>", "itl\u00a0i\u0085\u0345CsYipt>\u0130", "itl\u00a0i\u0085\u0345CsYipt>\u0130"],
-  ["i<scr\u0130pt>ps\u0085LI \tE\u0085</script>\u00a0P\u001cC", "i\u00a0P\u001cC", "i\u00a0P\u001cC"],
   ["i<scr\u0130pt>\u0436Yep\u0085\u0436is<b>\t<scrilltS\u0131\u0130l\u017f\tl", "i\u0436Yep\u0085\u0436is\t<scrilltS\u0131\u0130l\u017f\tl", "i\u0436Yep\u0085\u0436is\t<scrilltS\u0131\u0130l\u017f\tl"],
   ["ilipt>ctil\u00a0tes</scr\u0131pt>\u0131\u0436PLReCxl\u017f\u00a0p\u0130", "ilipt>ctil\u00a0tes\u0131\u0436PLReCxl\u017f\u00a0p\u0130", "ilipt>ctil\u00a0tes\u0131\u0436PLReCxl\u017f\u00a0p\u0130"],
   ["ipt>1\nrr\u0345E\u00a0/<script> l<Y\u0345ipt>\n><scr\u0130pt>S", "ipt>1\nrr\u0345E\u00a0/ l\n>S", "ipt>1\nrr\u0345E\u00a0/ l\n>S"],
@@ -347,7 +311,6 @@ const PYTHON_STRIP_ROWS =
   ["l\ncYI/t</b></scr\u0131pt></b><script>r\u0130<script></\u017ftyle>/x<b>\u0131\u00a0</scr\u0131pt>", "l\ncYI/tr\u0130/x\u0131\u00a0", "l\ncYI/tr\u0130/x\u0131"],
   ["l</script>T i<scr\u0130pt>\u0130 /\u0085\u0131\u0130P<style>ll", "lT i\u0130 /\u0085\u0131\u0130Pll", "lT i\u0130 /\u0085\u0131\u0130Pll"],
   ["l<scrl/</scr\u0131pt><script>r\u0436\u017f</style> </scr\u0131pt>t_/\t_r", "l<scrl/r\u0436\u017f t_/\t_r", "l<scrl/r\u0436\u017f t_/\t_r"],
-  ["lL<\u017ftyle>ipt></\u017ftyle>L<script>>I><b>>\u0436\u017f", "lLL>I>>\u0436\u017f", "lLL>I>>\u0436\u017f"],
   ["lY\u017f\nCI<b>p<scr\u0130pt>I\n<scr\u0085<scr\u0130pt>s\u0436c\u0131T\tpc\u00a0YC ", "lY\u017f\nCIpI\n<scr\u0085s\u0436c\u0131T\tpc\u00a0YC ", "lY\u017f\nCIpI\n<scr\u0085s\u0436c\u0131T\tpc\u00a0YC"],
   ["ll_<p_c<scr\u0130pt>\n", "ll_<p_c\n", "ll_<p_c"],
   ["ls</b><\u017ftyle>r", "lsr", "lsr"],
@@ -403,16 +366,13 @@ const PYTHON_STRIP_ROWS =
   ["y</scr\u0131pt>\nS1 <script>\n/</style><script><\u017ftyle>", "y\nS1 \n/", "y\nS1 \n/"],
   ["yPS_r\u0436<script>CYePP\u0130_>/", "yPS_r\u0436CYePP\u0130_>/", "yPS_r\u0436CYePP\u0130_>/"],
   ["yr\tye</style></SCRIPT ></script></SCRIPT ></script>peipt>", "yr\tyepeipt>", "yr\tyepeipt>"],
-  ["yrrL</SCRIPT ><\u017ftyle>/e</\u017ftyle>Ry</SCRIPT ><b></scr\u0131pt>\u017fr<\u017ftyle>_<b>ee\u0131</SCRIPT ><scrc tpy<\u017ftyle>", "yrrLRy\u017fr_ee\u0131<scrc tpy", "yrrLRy\u017fr_ee\u0131<scrc tpy"],
   ["\u0085\tT<b><scrCr\nx</\u017ftyle>Ci</b>\ti<scr</style>Y1 ", "\u0085\tT<scrCr\nxCi\ti<scrY1 ", "T<scrCr\nxCi\ti<scrY1"],
   ["\u0085</script><style>\n</scr\u0131pt>C\u0131</script>l\u017fLyRr<scr/\u0085\u0131R<b>E\u0085E\n</SCRIPT >/</style>", "\u0085", ""],
   ["\u0085</\u017ftyle>_lipt>ScE", "\u0085_lipt>ScE", "_lipt>ScE"],
   ["\u0085<<b><</b><\u017ftyle>", "\u0085<<", "<<"],
   ["\u0085>c</scr\u0131pt>\u017f", "\u0085>c\u017f", ">c\u017f"],
   ["\u0085LLL</\u017ftyle>\u0436\t>\u0085c<style>\tl_\u0131", "\u0085LLL\u0436\t>\u0085c\tl_\u0131", "LLL\u0436\t>\u0085c\tl_\u0131"],
-  ["\u0085Y<\u017ftyle>\u0085C</script>1</\u017ftyle>1<script>Prl<style></scr\u0131pt><b>", "\u0085Y1Prl", "Y1Prl"],
   ["\u0085_EpP\u0131T<b>xx1<style>\tti\u0130ipt></script></\u017ftyle>ipt>R\u017fl rE", "\u0085_EpP\u0131Txx1\tti\u0130ipt>ipt>R\u017fl rE", "_EpP\u0131Txx1\tti\u0130ipt>ipt>R\u017fl rE"],
-  ["\u0085xipt></\u017ftyle>y<scr\u0130pt></scr\u0131pt></scr\u0131pt>RSs</\u017ftyle>IxL</script>", "\u0085xipt>y", "xipt>y"],
   ["\u00a01</script>R<b>\niLx\u0085TIrY\u0085 <scrxyCT/\u0345<style><scr</style><style>\u00a0\u017fc", "\u00a01R\niLx\u0085TIrY\u0085 <scrxyCT/\u0345\u00a0\u017fc", "1R\niLx\u0085TIrY\u0085 <scrxyCT/\u0345\u00a0\u017fc"],
   ["\u00a0<</script>s\u0345", "\u00a0<s\u0345", "<s\u0345"],
   ["\u00a0El<style>SLEI", "\u00a0ElSLEI", "ElSLEI"],
@@ -434,7 +394,6 @@ const PYTHON_STRIP_ROWS =
   ["\u0131sipt>\u0345y<style>\u017fe<script></scr\u0131pt>ipt>\u0345i\u0345E<b></scr\u0131pt>\u0130p</scr\u0131pt><scr\u0130pt><style>x\u0436L\u0085</SCRIPT >s", "\u0131sipt>\u0345y\u017fes", "\u0131sipt>\u0345y\u017fes"],
   ["\u017f</b>_\u00a01<style>II\u0131cT\u0436Prp</script>lipt>\u0085c\n</\u017ftyle>></\u017ftyle>R</scr\u0131pt>ipt><scr\u0130pt>", "\u017f_\u00a01II\u0131cT\u0436Prplipt>\u0085c\n>Ript>", "\u017f_\u00a01II\u0131cT\u0436Prplipt>\u0085c\n>Ript>"],
   ["\u017f>P</style>Lipt>>\t>\u0345<Y</scr\u0131pt><\u017ftyle>S</scr\u0131pt></script>T", "\u017f>PLipt>>\t>\u0345<YST", "\u017f>PLipt>>\t>\u0345<YST"],
-  ["\u017fI<\u017ftyle><Ii<scr\u0130pt>I<scr//</SCRIPT >i</style><scr\u0130pt>\u001c<script>c", "\u017fI<Iii\u001cc", "\u017fI<Iii\u001cc"],
   ["\u017fIL>C\u0436\u0436_\u0085c</script><>C1\u0131<\u017ftyle></b></b>ic\u0345\nIprT\t", "\u017fIL>C\u0436\u0436_\u0085cC1\u0131ic\u0345\nIprT\t", "\u017fIL>C\u0436\u0436_\u0085cC1\u0131ic\u0345\nIprT"],
   ["\u017fRc></SCRIPT >\u0131\u017fS\u0130\u0085s\u0130\u001cxipt>Cs1p\u017f</scr\u0131pt>SY</b>\u0345\u0436y\u017fCx", "\u017fRc>\u0131\u017fS\u0130\u0085s\u0130\u001cxipt>Cs1p\u017fSY\u0345\u0436y\u017fCx", "\u017fRc>\u0131\u017fS\u0130\u0085s\u0130\u001cxipt>Cs1p\u017fSY\u0345\u0436y\u017fCx"],
   ["\u017fcy <style>ipt>I<b></b>\u00a0<\u017ftyle>", "\u017fcy ipt>I\u00a0", "\u017fcy ipt>I"],
@@ -451,7 +410,6 @@ const PYTHON_STRIP_ROWS =
   ["\u0345ls\u001cT\u0085lR/_C\u013011\u0131</SCRIPT >\np<b>\n</script>/\u017f", "\u0345ls\u001cT\u0085lR/_C\u013011\u0131\np\n/\u017f", "\u0345ls\u001cT\u0085lR/_C\u013011\u0131\np\n/\u017f"],
   ["\u0345r<rtyS\n\u017f/Y</SCRIPT >><script>", "\u0345r", "\u0345r"],
   ["\u0345t<b><style>e", "\u0345te", "\u0345te"],
-  ["\u0345tr<scr\u0130pt></b>l<script></script><scrt</script>L</script>l</\u017ftyle><script>RCYC\u017fIC</SCRIPT >sx<scrp<\u017ftyle></scr\u0131pt>", "\u0345tr<scrtLlsx<scrp", "\u0345tr<scrtLlsx<scrp"],
   ["\u0345yxipt><scr\u0130pt>sp\u001cSs</b>\ni\u0345_", "\u0345yxipt>sp\u001cSs\ni\u0345_", "\u0345yxipt>sp\u001cSs\ni\u0345_"],
   ["\u04361Y/<script><scr\u0130pt>Y\u0436\u0131L", "\u04361Y/Y\u0436\u0131L", "\u04361Y/Y\u0436\u0131L"],
   ["\u0436</scr\u0131pt>C1yEe<CS </\u017ftyle>i\u0131</scr\u0131pt>1C<\u017ftyle>CP<script>\u0085 </style>p", "\u0436C1yEe<CS i\u01311CCP\u0085 p", "\u0436C1yEe<CS i\u01311CCP\u0085 p"],
@@ -473,6 +431,86 @@ describe('stripHtml / cleanText match Python', () => {
   })
 })
 
+// Known differences from Python (accepted by Angad 2026-12-23).
+//
+// JavaScript reads three parts of the copied pattern differently from
+// Python: İ/ı/ſ in the tag name, a non-English letter or digit right after
+// the tag name, and the rare spaces \x1c-\x1f, \x85 (Python only) and
+// \ufeff (JavaScript only) before the closing ">". The server is the final
+// check. These rows pin down what the browser gives today.
+// Each row: [raw, what Python gives, what the browser gives]. For every row
+// here stripHtml and cleanText give the same text. The Python column is for
+// the reader only; it comes from the table above (Python 3.14.0).
+//
+// The 37 random rows that changed were dropped rather than listed: each one
+// is a jumble of the same few characters, so 37 copies would say nothing
+// the 3 kept at the end of this table do not.
+const KNOWN_DIFFERENCES = [
+  // İ / ı / ſ in the tag name.
+  ['<scr\u0130pt>x</SCR\u0130PT>Z', 'Z', 'xZ'],
+  ['<scr\u0130pt>x</scrIpt>Z', 'Z', 'xZ'],
+  ['<scrIpt>x</scr\u0130pt>Z', 'Z', 'xZ'],
+  ['<scr\u0131pt>x</scr\u0131pt>Z', 'Z', 'xZ'],
+  ['<\u017fcr\u0131pt>x</\u017fcr\u0131pt>Z', 'Z', 'xZ'],
+  ['<\u017ftyle>x</\u017ftyle>Z', 'Z', 'xZ'],
+  ['<scr\u0130pt>x</scr\u0131pt>Z</scr\u0130pt>Y', 'Y', 'xZY'],
+  ['<scr\u0131pt>x</scr\u0130pt>Z</scr\u0131pt>Y', 'Y', 'xZY'],
+  // A non-English digit right after the tag name (superscript two).
+  ['<script\u00b2>x</script>Z', 'xZ', 'Z'],
+  // Rare spaces before the closing ">".
+  ['<script>x</script \t\n\u001c\u3000>Z', 'Z', 'xZ'],
+  ['<script>x</script\u0085\u00a0>Z', 'Z', 'xZ'],
+  ['<script>x</script\ufeff>Z', 'xZ', 'Z'],
+  // 3 of the 37 random rows (the shortest ones).
+  ['CSCYxY<scr\u0130pt>eE<scr</script>', 'CSCYxY', 'CSCYxYeE<scr'],
+  ['i<scr\u0130pt>ps\u0085LI \tE\u0085</script>\u00a0P\u001cC', 'i\u00a0P\u001cC', 'ips\u0085LI \tE\u0085\u00a0P\u001cC'],
+  ['lL<\u017ftyle>ipt></\u017ftyle>L<script>>I><b>>\u0436\u017f', 'lLL>I>>\u0436\u017f', 'lLipt>L>I>>\u0436\u017f'],
+]
+
+describe('known differences from Python (accepted by Angad 2026-12-23)', () => {
+  it.each(KNOWN_DIFFERENCES.map((row) => [show(row[0]), row]))('%s: the browser keeps its own answer', (_label, [raw, python, browser]) => {
+    expect(stripHtml(raw)).toBe(browser)
+    expect(cleanText(raw)).toBe(browser)
+    expect(browser).not.toBe(python) // still a real difference, or the row belongs in PYTHON_STRIP_ROWS
+  })
+})
+
+// Plain ASCII and everyday input must still match Python exactly after the
+// T6e change. Python's results below come from strip_html() in Python
+// 3.14.0, run by hand on 2026-12-23 (T6e QA).
+describe('T6e: ordinary HTML still matches Python exactly', () => {
+  it.each([
+    ['<SCRIPT>alert(1)</SCRIPT>Acme', 'Acme'],
+    ['<ScRiPt>x</sCrIpT>Acme', 'Acme'],
+    ['<script type="text/javascript">x</script>Acme', 'Acme'],
+    ['<script>x</script\n>Acme', 'Acme'],
+    ['<script>x</script\t \r\n>Acme', 'Acme'],
+    ['<script>x</script\u00a0>Acme', 'Acme'],
+    ['<script>x</script\u3000>Acme', 'Acme'],
+    ['<STYLE media="x">a</STYLE>Acme', 'Acme'],
+    ['<scr<b>ipt>alert(1)</scr</b>ipt>Acme', 'Acme'],
+    ['<sc<sc<b>ript>ript>x</script>y', 'xy'],
+    ['<<script>>x<</script>>y', 'y'],
+    ['<scripts>x</scripts>Acme', 'xAcme'],
+    ['<script1>x</script1>Acme', 'xAcme'],
+    ['<script_>x</script_>Acme', 'xAcme'],
+    ['<script-x>y</script-x>Acme', 'yAcme'],
+    ['<script/x>y</script>z', 'z'],
+    ['<script>x</ script>y', 'xy'],
+    ['<script>x</script x>y', 'xy'],
+    ['< script>x</script>y', 'xy'],
+    ['<style>x<script>y</style>z</script>w', 'zw'],
+    ['<script>x<!-- </script> -->y', ' -->y'],
+    ['<script>x</script<b>>Y', 'xY'],
+    ['<scr<script>x</script>ipt>Y</script>Z', 'YZ'],
+    ['<script>\u0936\u094d\u0930\u0940</script>Acme', 'Acme'],
+    ['Caf\u00e9 <b>Ltd</b>', 'Caf\u00e9 Ltd'],
+    ['A < B > C', 'A  C'],
+  ])('stripHtml(%j) is %j, as in Python', (raw, python) => {
+    expect(stripHtml(raw)).toBe(python)
+  })
+})
+
 describe('stripHtml has no visible hang on long hostile input', () => {
   // Python takes up to ~260 ms on the worst of these; 1 s leaves room for a slow CI machine.
   it.each([
@@ -483,6 +521,11 @@ describe('stripHtml has no visible hang on long hostile input', () => {
     ['5000 nested < and > (5000 loop passes)', '<'.repeat(5000) + '>'.repeat(5000), ''],
     ['2500 nested <scr...ipt>', '<scr'.repeat(2500) + 'ipt>'.repeat(2500), ''],
     ['1249 openers, one closer', `${'<script>'.repeat(1249)}</script>`, ''],
+    // Added in T6e QA for the new regex (lazy body + backreference).
+    // Expected values checked with Python 3.14.0 strip_html() on 2026-12-23.
+    ['<script> then 1428 "</scrip" that never close', `<script>${'</scrip'.repeat(1428)}`, '</scrip'.repeat(1428)],
+    ['666 openers each followed by a wrong closer', '<script></style'.repeat(666), '</style'.repeat(666)],
+    ['800 <scri + 400 blocks (needs many loop passes)', `${'<scri'.repeat(800)}<b>${'pt>x</script>'.repeat(400)}`, `${'<scri'.repeat(400)}x`],
   ])('%s', (_name, input, expected) => {
     const start = performance.now()
     expect(stripHtml(input)).toBe(expected)

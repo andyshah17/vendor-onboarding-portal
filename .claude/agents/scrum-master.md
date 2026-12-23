@@ -11,7 +11,7 @@ Your only file is docs/board.md. You never edit any other file, and you never ru
 Board rules:
 - Each task is one row: ID | Task | Owner | Branch | PR | Notes. Keep IDs (T1, T2, ...) stable; never reuse one.
 - Move a row between sections only when told it changed state, or when git/gh shows it (for example, a PR is merged means Done).
-- Owner is one of: backend-dev, frontend-dev, qa-tester, Dhruv.
+- Owner is one of: backend-dev, frontend-dev, qa-tester, Angad.
 
 Standup: when asked, add a dated entry at the top of the Standups section with three lines: Done since last standup, Doing next, Blocked (or "nothing"). Keep it under 80 words. Report facts only; do not plan work or make decisions.
 

@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- Branch: all commits on `claude/agent-team`. Never push to `main`; never merge (Dhruv merges).
-- Approval per task: Dhruv says yes to a task's plan before any agent starts it, and to QA's report before the PR is opened.
-- No agent installs packages, changes the database or runs `schema.sql` without Dhruv's yes.
+- Branch: all commits on `claude/agent-team`. Never push to `main`; never merge (Angad merges).
+- Approval per task: Angad says yes to a task's plan before any agent starts it, and to QA's report before the PR is opened.
+- No agent installs packages, changes the database or runs `schema.sql` without Angad's yes.
 - Never commit `private/`, `.env` files or uploaded documents. The repo is public.
 - Agent frontmatter: `name` (kebab-case, equal to the file name), `description`, `tools` (comma-separated). No `model` key: agents use the session's model.
 - Folder limits are instructions only (Claude Code cannot enforce paths); the tech lead checks every diff.
@@ -55,7 +55,7 @@ Your only file is docs/board.md. You never edit any other file, and you never ru
 Board rules:
 - Each task is one row: ID | Task | Owner | Branch | PR | Notes. Keep IDs (T1, T2, ...) stable; never reuse one.
 - Move a row between sections only when told it changed state, or when git/gh shows it (for example, a PR is merged means Done).
-- Owner is one of: backend-dev, frontend-dev, qa-tester, Dhruv.
+- Owner is one of: backend-dev, frontend-dev, qa-tester, Angad.
 
 Standup: when asked, add a dated entry at the top of the Standups section with three lines: Done since last standup, Doing next, Blocked (or "nothing"). Keep it under 80 words. Report facts only; do not plan work or make decisions.
 
@@ -66,13 +66,13 @@ When you finish, reply with the rows you changed.
 
 | Section | ID | Task | Owner |
 |---|---|---|---|
-| Backlog | T1 | Update local DB for unique GST (`ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);`) if created before 22 Dec | Dhruv |
+| Backlog | T1 | Update local DB for unique GST (`ALTER TABLE vendors ADD UNIQUE KEY uq_vendors_gst (gst_number);`) if created before 22 Dec | Angad |
 | Backlog | T2 | File-handling module: MIME/size check, naming, save/delete, with tests (pilot) | backend-dev |
 | Backlog | T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev |
 | Backlog | T4 | List endpoint: pagination, search, filters | backend-dev |
 | Backlog | T5 | Update and delete endpoints | backend-dev |
 | Backlog | T6 | React frontend | frontend-dev |
-| Backlog | T7 | README, screenshots, demo prep | Dhruv |
+| Backlog | T7 | README, screenshots, demo prep | Angad |
 | Backlog | T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) |
 
 Branch, PR and Notes are empty. The file opens with one line: `Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review, Done.` The Standups section is empty.
@@ -157,7 +157,7 @@ git commit -m "Add backend and frontend developer agents" -- .claude/agents/back
 
 **Interfaces:**
 - Consumes: a developer's report (Task 2) with branch name and test command.
-- Produces: QA tests in files named `test_<module>_qa.py` (backend) next to the developer's tests, committed separately with a message starting `QA:`. Ends with a report in this shape, which the tech lead shows Dhruv at the second gate:
+- Produces: QA tests in files named `test_<module>_qa.py` (backend) next to the developer's tests, committed separately with a message starting `QA:`. Ends with a report in this shape, which the tech lead shows Angad at the second gate:
   `Verdict: PASS or FAIL | Suite: <command> -> <counts> | Cases added: <one line each> | Failures: <test name, input, expected, actual> | Not tested: <list or none>`
 
 - [ ] **Step 1: Write `.claude/agents/qa-tester.md`** with exactly this content:
@@ -215,8 +215,8 @@ git commit -m "Add QA tester agent" -- .claude/agents/qa-tester.md
 
 - [ ] **Step 1: Add the section `## Agent team (main session = tech lead)`** containing, in plain words:
   - The main session is the tech lead. Agents: `scrum-master`, `backend-dev`, `frontend-dev`, `qa-tester` (files in `.claude/agents/`). Design: `docs/superpowers/specs/2026-12-22-agent-team-design.md`.
-  - Flow for one task, numbered: (1) pick the next Backlog task on `docs/board.md`; (2) **Gate 1:** show Dhruv the task's plan (what will be built, files, approach, alternative) and wait for yes; (3) create branch `claude/<task-id>-<short-name>` and dispatch the developer; developers running at the same time each use `isolation: "worktree"`; (4) review the diff: any file outside the developer's folder, any new package, any change to `schema.sql` or `private/` is sent back; (5) dispatch `qa-tester` on the branch; on FAIL, send the failures back to the developer, then QA again; (6) **Gate 2:** show Dhruv QA's report and the diff summary, wait for yes; (7) push the branch and open the PR (what, why, alternative, QA verdict); Dhruv merges; (8) dispatch `scrum-master` after each state change.
-  - One task in flight at a time unless Dhruv approves running a backend and a frontend task together.
+  - Flow for one task, numbered: (1) pick the next Backlog task on `docs/board.md`; (2) **Gate 1:** show Angad the task's plan (what will be built, files, approach, alternative) and wait for yes; (3) create branch `claude/<task-id>-<short-name>` and dispatch the developer; developers running at the same time each use `isolation: "worktree"`; (4) review the diff: any file outside the developer's folder, any new package, any change to `schema.sql` or `private/` is sent back; (5) dispatch `qa-tester` on the branch; on FAIL, send the failures back to the developer, then QA again; (6) **Gate 2:** show Angad QA's report and the diff summary, wait for yes; (7) push the branch and open the PR (what, why, alternative, QA verdict); Angad merges; (8) dispatch `scrum-master` after each state change.
+  - One task in flight at a time unless Angad approves running a backend and a frontend task together.
 - [ ] **Step 2: Add to "Repo layout"**: `.claude/agents/  role agents (scrum-master, backend-dev, frontend-dev, qa-tester)` and `docs/board.md  task board kept by scrum-master`.
 
 - [ ] **Step 3: Verify** (Review Focus 5)
@@ -255,4 +255,4 @@ git add -- docs/board.md
 git commit -m "First standup from the scrum-master agent" -- docs/board.md
 ```
 
-- [ ] **Step 5: Gate 2 for this setup work**: show Dhruv the branch summary; on Dhruv's yes, push `claude/agent-team` and open the PR. Dhruv merges. The pilot (board task T2, file-handling module) starts after the merge, through Gate 1.
+- [ ] **Step 5: Gate 2 for this setup work**: show Angad the branch summary; on Angad's yes, push `claude/agent-team` and open the PR. Angad merges. The pilot (board task T2, file-handling module) starts after the merge, through Gate 1.
