@@ -1,7 +1,8 @@
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import ErrorBoundary from './ErrorBoundary'
+import VendorCreatePage from './pages/VendorCreatePage'
 import VendorListPage from './pages/VendorListPage'
-import { NewVendorPlaceholder, NotFoundPage, VendorDetailPlaceholder } from './pages/Placeholders'
+import { NotFoundPage, VendorDetailPlaceholder } from './pages/Placeholders'
 
 // Routes picks which page to show from the URL; each Route pairs a path
 // with a component. React Router ranks a fixed path like "/vendors/new"
@@ -19,7 +20,7 @@ export function AppRoutes() {
         {/* replace: "/" leaves no history entry, so Back does not bounce. */}
         <Route path="/" element={<Navigate to="/vendors" replace />} />
         <Route path="/vendors" element={<VendorListPage />} />
-        <Route path="/vendors/new" element={<NewVendorPlaceholder />} />
+        <Route path="/vendors/new" element={<VendorCreatePage />} />
         <Route path="/vendors/:id" element={<VendorDetailPlaceholder />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

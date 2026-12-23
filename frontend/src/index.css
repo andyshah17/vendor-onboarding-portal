@@ -260,3 +260,168 @@ a:hover {
 .error-box ul {
   margin: 0 0 0.5rem;
 }
+
+/* ---------- Vendor form ---------- */
+
+:root {
+  --danger-border: #c81e1e;
+  --success-bg: #e3f6e8;
+  --success-text: #17663a;
+}
+
+.form-page {
+  max-width: 860px;
+}
+
+.vendor-form {
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.form-note {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* One column on small screens; two side by side once there is room. */
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem 1.5rem;
+}
+
+@media (min-width: 720px) {
+  .form-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  /* The address needs the full width. */
+  .form-field-wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.form-field label {
+  font-weight: 500;
+}
+
+.required-mark {
+  color: var(--danger-text);
+}
+
+.form-field input:not([type='file']),
+.form-field select,
+.form-field textarea {
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font: inherit;
+}
+
+.form-field textarea {
+  resize: vertical;
+}
+
+.form-field input[type='file'] {
+  font: inherit;
+  max-width: 100%;
+}
+
+/* A field with an error: thicker red border, plus the message under it,
+   so the problem is visible without relying on colour alone. */
+.form-field [aria-invalid='true'] {
+  border: 2px solid var(--danger-border);
+}
+
+.form-field input[type='file'][aria-invalid='true'] {
+  padding: 0.3rem;
+  border-radius: 6px;
+}
+
+.field-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.field-error {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--danger-text);
+}
+
+.field-error::before {
+  content: '! ';
+  font-weight: 700;
+}
+
+.form-section {
+  margin: 1.5rem 0 0;
+  padding: 1rem 0 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.form-section legend {
+  padding: 0;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.form-section > .field-hint {
+  margin-bottom: 0.75rem;
+}
+
+.form-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.error-summary {
+  margin-bottom: 1.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+}
+
+.error-summary p {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.error-summary ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.error-summary a {
+  color: var(--danger-text);
+}
+
+.form-page > .error-box {
+  margin-bottom: 1rem;
+}
+
+.success-message {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--success-bg);
+  color: var(--success-text);
+  border-radius: 6px;
+}

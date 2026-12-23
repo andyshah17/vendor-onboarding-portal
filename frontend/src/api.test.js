@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { API_BASE, ApiError, BAD_ANSWER_ERROR, NETWORK_ERROR, buildListUrl, listVendors } from './api'
+import { API_BASE, ApiError, BAD_ANSWER_ERROR, NETWORK_ERROR, buildListUrl, createVendor, listVendors } from './api'
 import { jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
 describe('buildListUrl', () => {
@@ -134,5 +134,124 @@ describe('listVendors', () => {
   it('accepts a list body whose number fields are missing (only a wrong type is rejected)', async () => {
     mockFetch(() => Promise.resolve(jsonResponse({ items: [] })))
     await expect(listVendors()).resolves.toEqual({ items: [] })
+  })
+})
+
+describe('createVendor', () => {
+  const fields = {
+    name: 'Acme Traders',
+    email: 'contact@acme.co.in',
+    phone: '+91 98765 43210',
+    pan_number: 'abcde1234f',
+    gst_number: '',
+    category: 'IT',
+    address: '12 MG Road',
+    city: 'Pune',
+    pincode: '411001',
+    status: 'Active',
+  }
+  const pdf = (name) => new File(['%PDF-1.7'], name, { type: 'application/pdf' })
+
+  it('POSTs FormData with every text field and only the chosen files', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(vendor({ id: 12 }), 201)))
+    const panCard = pdf('pan.pdf')
+
+    const result = await createVendor(fields, { pan_card: panCard, gst_certificate: null })
+
+    expect(result.id).toBe(12)
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('http://localhost:8000/vendors')
+    expect(options.method).toBe('POST')
+    const body = options.body
+    expect(body).toBeInstanceOf(FormData)
+    // Text goes as typed: the server sanitizes and decides.
+    for (const [key, value] of Object.entries(fields)) expect(body.get(key)).toBe(value)
+    expect(body.get('pan_card')).toBeInstanceOf(File)
+    expect(body.get('pan_card').name).toBe('pan.pdf')
+    expect(body.has('gst_certificate')).toBe(false)
+    expect(body.has('cancelled_cheque')).toBe(false)
+    // No Content-Type set by hand: the browser must add the multipart boundary.
+    expect(options.headers?.['Content-Type']).toBeUndefined()
+  })
+
+  it('sends a missing or null text field as an empty string', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(vendor({ id: 1 }), 201)))
+    await createVendor({ name: 'Acme', gst_number: null }, {})
+    const body = fetchMock.mock.calls[0][1].body
+    expect(body.get('gst_number')).toBe('')
+    expect(body.get('city')).toBe('')
+    expect(body.has('pan_card')).toBe(false)
+  })
+
+  it('throws the field messages from a 422, file fields and duplicates included', async () => {
+    const errors = {
+      email: 'This email is already registered.',
+      pan_card: 'Only PDF, JPG or PNG files are allowed.',
+    }
+    mockFetch(() => Promise.resolve(jsonResponse({ errors }, 422)))
+    const error = await createVendor(fields, {}).catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(422)
+    expect(error.fieldErrors).toEqual(errors)
+  })
+
+  it('a 422 with nothing to highlight says the request was rejected, not "check the highlighted values"', async () => {
+    const answers = [
+      jsonResponse({ errors: {} }, 422),
+      jsonResponse({ errors: { email: ['x'] } }, 422),
+      jsonResponse({ detail: 'nope' }, 422),
+      { ok: false, status: 422, json: () => Promise.reject(new SyntaxError('x')) },
+    ]
+    for (const answer of answers) {
+      mockFetch(() => Promise.resolve(answer))
+      const error = await createVendor(fields, {}).catch((e) => e)
+      expect(error.status).toBe(422)
+      expect(error.fieldErrors).toEqual({})
+      expect(error.message).toBe('The server rejected the request. Please try again.')
+    }
+  })
+
+  it('a 422 with at least one field message asks to check the highlighted values', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { email: 'Taken.' } }, 422)))
+    const error = await createVendor(fields, {}).catch((e) => e)
+    expect(error.message).toBe('Please check the highlighted values.')
+  })
+
+  it('keeps only text messages from a 422 (a list or object would not display)', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { email: 'Taken.', name: ['x'], city: { a: 1 } } }, 422)))
+    const error = await createVendor(fields, {}).catch((e) => e)
+    expect(error.fieldErrors).toEqual({ email: 'Taken.' })
+  })
+
+  it('drops empty and whitespace-only messages from a 422', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { email: '', name: '  \n ', city: 'City is required.' } }, 422)))
+    const error = await createVendor(fields, {}).catch((e) => e)
+    expect(error.fieldErrors).toEqual({ city: 'City is required.' })
+    expect(error.message).toBe('Please check the highlighted values.')
+  })
+
+  it('network failure and 500 become friendly errors', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    expect((await createVendor(fields, {}).catch((e) => e)).message).toBe(NETWORK_ERROR)
+    mockFetch(() => Promise.resolve(jsonResponse({ detail: 'boom' }, 500)))
+    const error = await createVendor(fields, {}).catch((e) => e)
+    expect(error.status).toBe(500)
+    expect(error.message).toMatch(/error 500/)
+  })
+
+  it('accepts the largest safe whole-number id', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ id: Number.MAX_SAFE_INTEGER }, 201)))
+    expect((await createVendor(fields, {})).id).toBe(Number.MAX_SAFE_INTEGER)
+  })
+
+  // 1e300 and 2**53 are "whole numbers" to Number.isInteger, but too big
+  // to be counted exactly, so the URL /vendors/{id} could point elsewhere.
+  it('rejects a 201 body without a positive whole-number id', async () => {
+    for (const body of [null, [], 'text', {}, { id: '12' }, { id: 0 }, { id: 1.5 }, { id: -3 }, { id: 1e300 }, { id: 2 ** 53 }]) {
+      mockFetch(() => Promise.resolve(jsonResponse(body, 201)))
+      const error = await createVendor(fields, {}).catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
   })
 })

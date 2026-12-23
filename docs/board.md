@@ -6,8 +6,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6b | Create form | frontend-dev | | | |
-| T6c | Detail page with document view/download | frontend-dev | | | |
+| T6c | Detail page with document view/download | frontend-dev | | | Open question (2026-12-23): "Vendor created." comes from router state, so it shows again on refresh. Tech lead proposes T6c clears it after the first view; Dhruv to confirm. |
 | T6d | Edit form + delete with confirmation | frontend-dev | | | |
 | T7 | README, screenshots, demo prep | Dhruv | | | Also commit docs/vendor-portal-discussion.md (Dhruv, 2026-12-22): update sections 1, 7, 10 or mark as a 22 Dec snapshot; check no spec wording is copied. |
 | T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | |
@@ -27,7 +26,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6a | Setup + vendor list page | frontend-dev | `claude/T6a-setup-list` | | Vite + React + router; list with search (300 ms debounce), filters, paging in the URL. QA round 1 FAIL (stale-closure filter loss, crash on bad body, raw JSON error, impossible dates), round 2 FAIL (debounce vs Back races), search box redesigned in f19b520; QA round 3 PASS, 233 passed. Waiting for Gate 2. |
+| T6b | Create-vendor form at /vendors/new | frontend-dev | `claude/T6b-create-form` | | QA round 1 FAIL (12 JS-vs-Python mismatches in script/style HTML stripping, rare Unicode case letters), fixed; tech lead added a clearer message for a 422 with no field messages, dropped blank messages, and a safe-integer vendor id check. QA round 2 PASS, 1792/1792 tests, lint and build clean. PR not opened; waiting for Dhruv's Gate 2. |
 
 ## Done
 
@@ -38,8 +37,15 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T3 | FastAPI app + create-vendor endpoint; start Postman collection | backend-dev | `claude/T3-create-vendor` | 9 | POST /vendors + Postman collection started. QA PASS first round, 643 passed / 2 skipped. GET /documents/{id} moved to T4. Merged 2026-12-22. |
 | T4 | List endpoint: pagination, search, filters | backend-dev | `claude/T4-read-endpoints` | 10 | GET /vendors (page/search/filters), GET /vendors/{id}, GET /documents/{id} (view/download). QA round 1 FAIL (5 cases: ids/pages over Python's 4300-digit int limit gave 500), fixed in 8082d45; QA round 2 PASS, 1030 passed / 2 skipped. Merged 2026-12-22. |
 | T5 | Update and delete endpoints | backend-dev | `claude/T5-edit-delete` | 11 | PUT /vendors/{id} (full update, replace/add documents, GST/PAN change needs a new document, old files deleted after commit), DELETE /vendors/{id} (soft, 204, files kept). QA round 1 FAIL (2 races: deadlock -> 500; 200 with null body), fixed in 67b4ad2/8b40f60/6f7c307 (no gap locks, retry once on deadlock, read back before commit); QA round 2 PASS, 1292 passed / 2 skipped. Merged 2026-12-22. |
+| T6a | Setup + vendor list page | frontend-dev | `claude/T6a-setup-list` | 12 | Vite + React + router; list with search (300 ms debounce), filters, paging in the URL. QA round 1 FAIL (stale-closure filter loss, crash on bad body, raw JSON error, impossible dates), round 2 FAIL (debounce vs Back races), search box redesigned in f19b520; QA round 3 PASS, 233 passed. Merged 2026-12-22. |
 
 ## Standups
+
+### 2026-12-23
+
+- **Done since last standup:** PR 12 (T6a) merged. T6b (create form) built; QA round 1 found 12 HTML-stripping mismatches with Python, fixed, plus three small tech-lead fixes; QA round 2 passed, 1792/1792.
+- **Doing next:** Gate 2 and PR for T6b, then T6c (detail page).
+- **Blocked:** nothing. Open question for Dhruv: clear "Vendor created." after first view (T6c).
 
 ### 2026-12-22 (end of day)
 

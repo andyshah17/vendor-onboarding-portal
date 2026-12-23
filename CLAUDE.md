@@ -45,7 +45,7 @@ Vendor Onboarding Portal, an internship assignment. An admin registers vendors, 
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list page done (T6a); no UI library, no TypeScript (decided 2026-12-22) |
+| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list page (T6a) and create form (T6b) done; no UI library, no TypeScript (decided 2026-12-22) |
 | Backend | Python, **FastAPI** | approved by my mentor; keep core logic framework-neutral |
 | Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
 
@@ -62,6 +62,8 @@ backend/
 frontend/
   src/api.js              all calls to the backend; checks every answer's shape
   src/pages/              one component per page (VendorListPage.jsx, ...)
+  src/components/         shared pieces (VendorForm.jsx, reused by create and edit)
+  src/validation.js       copy of backend validation.py, same rules and messages; keep in sync
   src/ErrorBoundary.jsx   shows a message instead of a blank page on a render crash
 .claude/agents/           role agents (scrum-master, backend-dev, frontend-dev, qa-tester)
 docs/
@@ -182,10 +184,11 @@ npm run lint       # oxlint
 
 No open questions right now. If a new one comes up, list it here instead of deciding it.
 
-## Status (2026-12-22)
+## Status (2026-12-23)
 
 Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema, agent team (PR 7), file handling `app/files.py` (PR 8). Local database has the unique GST key (checked 2026-12-22).
 Backend complete: create (PR 9), list/detail/document view and download (PR 10), edit and soft delete (T5 PR). All six endpoints are in the Postman collection and `backend/README.md`.
 **MySQL setup:** the app logs in as `vendor_app` (rows only on `vendor_portal`, full rights on `vendor_portal_test`). Settings live in the git-ignored `backend/.env`; agents point `VENDOR_PORTAL_ENV_FILE` at it and never print it. Database tests run only against `vendor_portal_test` and are skipped if MySQL is unreachable.
-Frontend: split into T6a-T6d. T6a (setup + vendor list) in the T6a PR. Next: T6b create form, T6c detail page, T6d edit + delete.
+Frontend: split into T6a-T6d. T6a (setup + vendor list) merged (PR 12). T6b (create form) in the T6b PR. Next: T6c detail page, T6d edit + delete.
+`frontend/src/validation.js` is a hand-made copy of `validation.py`: if a rule or message changes in one, change the other and its tests.
 Not started: README sections, screenshots, the discussion doc and demo prep (T7). See `docs/board.md`.

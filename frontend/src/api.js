@@ -19,6 +19,10 @@ export const NETWORK_ERROR = 'Could not reach the server. Is the backend running
 // the pages can trust what they get and never crash on it.
 export const BAD_ANSWER_ERROR = 'The server sent an answer the page could not read. Please try again.'
 
+// The message of a 422: with field messages, and with none usable.
+export const FIELD_ERRORS_MESSAGE = 'Please check the highlighted values.'
+export const REJECTED_ERROR = 'The server rejected the request. Please try again.'
+
 /**
  * Error thrown by every API call.
  *   status      - HTTP status, or 0 when the server could not be reached
@@ -82,11 +86,64 @@ function isCount(value) {
   return Number.isInteger(value) && value >= 0
 }
 
-// Shared by every GET: fetch, then turn failures into ApiError.
-async function getJson(url) {
+// The text fields and file fields of the vendor form, as the backend's
+// vendor_form() in main.py names them.
+export const VENDOR_TEXT_FIELDS = [
+  'name', 'email', 'phone', 'pan_number', 'gst_number',
+  'category', 'address', 'city', 'pincode', 'status',
+]
+export const VENDOR_FILE_FIELDS = ['pan_card', 'gst_certificate', 'cancelled_cheque']
+
+/**
+ * Create a vendor: POST /vendors as a multipart form.
+ *   data  - {name, email, ...} as typed; every text field is sent ('' if
+ *           missing), the server sanitizes and validates them again
+ *   files - {pan_card, gst_certificate, cancelled_cheque}: a File or null.
+ *           Only the chosen ones are sent; leaving one out means "none".
+ * Resolves to the saved vendor (201). Throws ApiError: a 422 carries
+ * {field: message} for text fields, file fields and duplicates alike.
+ */
+export async function createVendor(data, files = {}) {
+  // FormData is the browser's "form with files" envelope (multipart/form-
+  // data), the only way to send files in one request with the text. We do
+  // NOT set Content-Type ourselves: the browser adds it with the
+  // "boundary" marker that separates the parts, and a hand-written one
+  // would be missing it.
+  const form = new FormData()
+  for (const field of VENDOR_TEXT_FIELDS) {
+    const value = data[field]
+    form.append(field, value === null || value === undefined ? '' : String(value))
+  }
+  for (const field of VENDOR_FILE_FIELDS) {
+    if (files[field]) form.append(field, files[field])
+  }
+
+  const body = await requestJson(`${API_BASE}/vendors`, { method: 'POST', body: form })
+  if (!isVendorBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 201 })
+  return body
+}
+
+// After a create, the page goes to /vendors/{id}, so the id must be a
+// real one: a whole number of 1 or more ("12" as text, 0 or 1.5 refused).
+// "Safe" integer: small enough for JavaScript to hold exactly (up to
+// 2^53 - 1); 1e300 counts as whole but would not print as the real id.
+function isVendorBody(body) {
+  return (
+    body !== null && typeof body === 'object' && !Array.isArray(body) && Number.isSafeInteger(body.id) && body.id >= 1
+  )
+}
+
+// Shared by every GET.
+function getJson(url) {
+  return requestJson(url)
+}
+
+// Shared by every call: fetch, then turn failures into ApiError.
+// `options` is passed to fetch as is (method, body); Accept is always set.
+async function requestJson(url, options = {}) {
   let response
   try {
-    response = await fetch(url, { headers: { Accept: 'application/json' } })
+    response = await fetch(url, { ...options, headers: { Accept: 'application/json' } })
   } catch {
     // fetch only rejects when no answer came back at all: server down,
     // no network, or a CORS refusal. The browser hides which one it was.
@@ -103,8 +160,12 @@ async function getJson(url) {
 
   if (response.status === 422) {
     const body = await readJson(response)
-    const fieldErrors = body && typeof body.errors === 'object' && body.errors !== null ? body.errors : {}
-    throw new ApiError('Please check the highlighted values.', { status: 422, fieldErrors })
+    const fieldErrors = textErrors(body)
+    // "Highlighted" only makes sense when there is a field to highlight. A
+    // 422 with no usable message (empty map, a malformed or non-JSON body)
+    // gets a plain message the admin can act on instead.
+    const message = Object.keys(fieldErrors).length > 0 ? FIELD_ERRORS_MESSAGE : REJECTED_ERROR
+    throw new ApiError(message, { status: 422, fieldErrors })
   }
 
   if (response.status === 404) {
@@ -116,6 +177,18 @@ async function getJson(url) {
   throw new ApiError(`The server had a problem (error ${response.status}). Please try again.`, {
     status: response.status,
   })
+}
+
+// The {field: message} map from a 422 body. Only text messages are kept:
+// the form shows each one next to its field, and a list or an object
+// there would show up as "[object Object]", and an empty one as a bare
+// "Email:" in the summary. Anything else counts as {}.
+function textErrors(body) {
+  const errors = body?.errors
+  if (errors === null || typeof errors !== 'object' || Array.isArray(errors)) return {}
+  return Object.fromEntries(
+    Object.entries(errors).filter(([, message]) => typeof message === 'string' && message.trim() !== ''),
+  )
 }
 
 // A body that is not JSON (e.g. a proxy's HTML error page) counts as empty.
