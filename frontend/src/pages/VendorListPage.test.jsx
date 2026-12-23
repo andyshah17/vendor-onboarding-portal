@@ -447,3 +447,84 @@ describe('VendorListPage: empty and error states', () => {
     expect(screen.getByText('Undefined status')).toBeInTheDocument()
   })
 })
+
+describe('VendorListPage: "Vendor deleted." after a delete', () => {
+  // Shows the router state of the current entry, next to the URL that
+  // LocationDisplay shows, so a test can see the state was cleared.
+  function StateDisplay() {
+    const location = useLocation()
+    return <div data-testid="state">{JSON.stringify(location.state)}</div>
+  }
+
+  // The list as the detail page opens it after a delete: one entry before
+  // it (the page the admin came from), then the list with router state.
+  function renderAfterDelete(url, state) {
+    return render(
+      <MemoryRouter initialEntries={['/vendors/new', { pathname: '/vendors', search: url, state }]} initialIndex={1}>
+        <AppRoutes />
+        <LocationDisplay />
+        <StateDisplay />
+        <BackButton />
+      </MemoryRouter>,
+    )
+  }
+
+  it('shows "Vendor deleted." for state.deleted, and clears the state from the entry', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor({ name: 'Still here' })]))))
+    renderAfterDelete('', { deleted: true })
+    await screen.findByText('Still here')
+    expect(screen.getByText('Vendor deleted.')).toHaveAttribute('role', 'status')
+    expect(screen.getByTestId('state')).toHaveTextContent('null')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(requestParams(fetchMock, 0)).toEqual({})
+  })
+
+  it('shows "This vendor was already deleted." for state.alreadyDeleted', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor({ name: 'Still here' })]))))
+    renderAfterDelete('', { alreadyDeleted: true })
+    await screen.findByText('Still here')
+    expect(screen.getByText('This vendor was already deleted.')).toHaveAttribute('role', 'status')
+    expect(screen.queryByText('Vendor deleted.')).toBeNull()
+  })
+
+  it('shows no message on a normal visit', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor({ name: 'Still here' })]))))
+    renderAt('/vendors')
+    await screen.findByText('Still here')
+    expect(screen.queryByText('Vendor deleted.')).toBeNull()
+    expect(screen.queryByText('This vendor was already deleted.')).toBeNull()
+  })
+
+  it('keeps the URL, search box, page and filters, fetches once, and Back still works', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()], { total: 30, page: 2 }))))
+    renderAfterDelete('?page=2&search=x&category=IT', { deleted: true })
+    await screen.findByText('30 vendors')
+
+    // The state is gone but the address is exactly as it was.
+    expect(screen.getByTestId('state')).toHaveTextContent('null')
+    expect(currentUrl()).toBe('/vendors?page=2&search=x&category=IT')
+    expect(screen.getByLabelText('Search')).toHaveValue('x')
+    expect(screen.getByLabelText('Category')).toHaveValue('IT')
+
+    // Wait past the search pause: replacing the entry must not start a
+    // second request or change the URL.
+    await act(() => sleep(SEARCH_DELAY_MS + 100))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(requestParams(fetchMock, 0)).toEqual({ page: '2', search: 'x', category: 'IT' })
+    expect(currentUrl()).toBe('/vendors?page=2&search=x&category=IT')
+    expect(screen.getByText('Vendor deleted.')).toBeInTheDocument()
+
+    // The search box still works as usual.
+    await user.type(screen.getByLabelText('Search'), 'yz')
+    await waitFor(() => expect(currentUrl()).toBe('/vendors?search=xyz&category=IT'))
+
+    // Back twice: the search step, then the page the admin came from
+    // (the replace added no history entry of its own).
+    await user.click(screen.getByRole('button', { name: 'test-back' }))
+    await waitFor(() => expect(currentUrl()).toBe('/vendors?page=2&search=x&category=IT'))
+    expect(screen.getByLabelText('Search')).toHaveValue('x')
+    await user.click(screen.getByRole('button', { name: 'test-back' }))
+    await waitFor(() => expect(currentUrl()).toBe('/vendors/new'))
+  })
+})
