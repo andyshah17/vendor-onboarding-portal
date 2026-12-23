@@ -510,3 +510,33 @@ a:hover {
 .detail-page > .error-box .button {
   margin-top: 0.25rem;
 }
+
+/* The title and the Edit button share one row: the page-heading layout,
+   with the title's own bottom margin moved to the row. */
+.detail-heading .detail-title {
+  margin-bottom: 0;
+}
+
+/* ---------- Vendor form: edit ---------- */
+
+/* "On file: uploaded 20 Dec 2026 · View" under a document input. */
+.on-file {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+/* A plain remark, not an error: "Saving will delete the GST certificate
+   on file." Amber so it is noticed, without the red of a mistake. */
+:root {
+  --note-bg: #fff7e0;
+  --note-text: #7a4b00;
+}
+
+.field-note {
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9rem;
+  background: var(--note-bg);
+  color: var(--note-text);
+  border-radius: 6px;
+}
