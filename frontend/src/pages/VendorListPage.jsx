@@ -332,7 +332,7 @@ function ListBody({ result, loading, hasFilters, onClearFilters, onPageChange, f
                 in place instead of redrawing the whole table. */}
             {items.map((vendor) => (
               <tr key={vendor.id}>
-                <td>
+                <td className="name-cell">
                   <Link to={`/vendors/${vendor.id}`}>{vendor.name}</Link>
                 </td>
                 <td>{vendor.email}</td>

@@ -32,6 +32,9 @@ body {
 h1 {
   font-size: 1.6rem;
   margin: 0;
+  /* A vendor name can be 100 characters with no space; let it break
+     instead of pushing the page wider than the screen. */
+  overflow-wrap: anywhere;
 }
 
 a {
@@ -195,6 +198,16 @@ a:hover {
   font-size: 0.85rem;
   color: var(--muted);
   background: var(--background);
+}
+
+/* The name is the one cell that may wrap: a 100-character name with no
+   space would otherwise make the table very wide. min-width keeps short
+   names on one line; max-width is where a long one starts wrapping. */
+.vendor-table .name-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 10rem;
+  max-width: 20rem;
 }
 
 .vendor-table tbody tr:last-child td {
