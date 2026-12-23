@@ -195,7 +195,7 @@ describe('createVendor', () => {
     expect(error.fieldErrors).toEqual(errors)
   })
 
-  it('a 422 with nothing to highlight says the form was rejected, not "check the highlighted values"', async () => {
+  it('a 422 with nothing to highlight says the request was rejected, not "check the highlighted values"', async () => {
     const answers = [
       jsonResponse({ errors: {} }, 422),
       jsonResponse({ errors: { email: ['x'] } }, 422),
@@ -207,7 +207,7 @@ describe('createVendor', () => {
       const error = await createVendor(fields, {}).catch((e) => e)
       expect(error.status).toBe(422)
       expect(error.fieldErrors).toEqual({})
-      expect(error.message).toBe('The server rejected the form. Please try again.')
+      expect(error.message).toBe('The server rejected the request. Please try again.')
     }
   })
 

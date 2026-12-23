@@ -21,7 +21,7 @@ export const BAD_ANSWER_ERROR = 'The server sent an answer the page could not re
 
 // The message of a 422: with field messages, and with none usable.
 export const FIELD_ERRORS_MESSAGE = 'Please check the highlighted values.'
-export const REJECTED_ERROR = 'The server rejected the form. Please try again.'
+export const REJECTED_ERROR = 'The server rejected the request. Please try again.'
 
 /**
  * Error thrown by every API call.
