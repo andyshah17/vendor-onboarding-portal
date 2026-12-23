@@ -94,7 +94,7 @@ Load the schema:
 cmd /c "mysql -u root -p < backend\schema.sql"
 ```
 
-PowerShell has no `<`, hence `cmd /c`. `mysql` is not on the PATH on my machine: use `"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"`, or the MySQL 8.0 Command Line Client with `SOURCE C:/dev/vendor-onboarding-portal/backend/schema.sql;`. In bash: `mysql -u root -p < backend/schema.sql`.
+PowerShell has no `<`, hence `cmd /c`. `mysql` is not on the PATH on my machine: use `cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < backend\schema.sql'`, or the MySQL 8.0 Command Line Client with `SOURCE C:/dev/vendor-onboarding-portal/backend/schema.sql;`. In bash: `mysql -u root -p < backend/schema.sql`.
 
 > **WARNING:** `schema.sql` starts with `DROP TABLE IF EXISTS documents; DROP TABLE IF EXISTS vendors;`. Re-running it **wipes all data**. Never run it without asking me.
 
