@@ -7,7 +7,6 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
 | T6d | Edit form + delete with confirmation | frontend-dev | | | Move StatusBadge into components/ (it is copied in the list and detail pages). |
-| T6e | Simplify the script/style matcher in frontend/src/validation.js | frontend-dev | | | Dhruv decided 2026-12-23: replace the Unicode-exact matcher with a plain version, accepting that rare crafted inputs are caught by the server instead of the browser; QA updates its tests. To do after T6c. |
 | T7 | README, screenshots, demo prep | Dhruv | | | Also commit docs/vendor-portal-discussion.md (Dhruv, 2026-12-22): update sections 1, 7, 10 or mark as a 22 Dec snapshot; check no spec wording is copied. |
 | T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | |
 
@@ -26,7 +25,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6c | Detail page with document view/download | frontend-dev | `claude/T6c-detail-page` | | QA round 1 FAIL (2 low-severity bugs: dot-id path trick `/vendors/..`; long name without spaces not wrapping), fixed: only all-digit ids are sent to the server, names wrap. QA round 2 PASS, 1900/1900 tests, three runs, lint and build clean. Dhruv decided (2026-12-23): "Vendor created." is cleared after the first view (done in T6c); keep the "!" before field errors. Waiting for Dhruv's Gate 2. |
+| T6e | Simplify the script/style matcher in frontend/src/validation.js | frontend-dev | `claude/T6e-simple-matcher` | | Dhruv decided 2026-12-23. The matcher is one regex copied from the backend's pattern; validation.js went from 365 to 308 lines. Accepted differences from Python on crafted rare-Unicode input (İ ı ſ, non-English letters or digits after the tag name, rare spaces before >) are recorded in CLAUDE.md and in known-difference test tables. QA round 1 PASS, no findings, 1891/1891 tests on two runs, lint and build clean. Waiting for Dhruv's Gate 2. |
 
 ## Done
 
@@ -39,10 +38,17 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T5 | Update and delete endpoints | backend-dev | `claude/T5-edit-delete` | 11 | PUT /vendors/{id} (full update, replace/add documents, GST/PAN change needs a new document, old files deleted after commit), DELETE /vendors/{id} (soft, 204, files kept). QA round 1 FAIL (2 races: deadlock -> 500; 200 with null body), fixed in 67b4ad2/8b40f60/6f7c307 (no gap locks, retry once on deadlock, read back before commit); QA round 2 PASS, 1292 passed / 2 skipped. Merged 2026-12-22. |
 | T6a | Setup + vendor list page | frontend-dev | `claude/T6a-setup-list` | 12 | Vite + React + router; list with search (300 ms debounce), filters, paging in the URL. QA round 1 FAIL (stale-closure filter loss, crash on bad body, raw JSON error, impossible dates), round 2 FAIL (debounce vs Back races), search box redesigned in f19b520; QA round 3 PASS, 233 passed. Merged 2026-12-22. |
 | T6b | Create-vendor form at /vendors/new | frontend-dev | `claude/T6b-create-form` | 13 | QA round 1 FAIL (12 JS-vs-Python mismatches in script/style HTML stripping, rare Unicode case letters), fixed; tech lead added a clearer message for a 422 with no field messages, dropped blank messages, and a safe-integer vendor id check. QA round 2 PASS, 1792/1792 tests, lint and build clean. Merged 2026-12-23. |
+| T6c | Detail page with document view/download | frontend-dev | `claude/T6c-detail-page` | 15 | QA round 1 FAIL (2 low-severity bugs: dot-id path trick `/vendors/..`; long name without spaces not wrapping), fixed: only all-digit ids are sent to the server, names wrap. QA round 2 PASS, 1900/1900 tests, three runs, lint and build clean. "Vendor created." cleared after the first view; "!" kept before field errors. Merged 2026-12-23. |
 
 Non-task PRs: PR 14 "Code standards" (readable, plain code; no TypeScript), branch `claude/code-standards`, merged 2026-12-23.
 
 ## Standups
+
+### 2026-12-23 (afternoon)
+
+- **Done since last standup:** PR 15 (T6c) merged. T6e built: matcher is one regex copied from the backend, validation.js 365 to 308 lines; accepted differences recorded in CLAUDE.md and test tables. QA round 1 passed, 1891/1891.
+- **Doing next:** Gate 2 and PR for T6e, then T6d (edit + delete).
+- **Blocked:** nothing.
 
 ### 2026-12-23 (later)
 
