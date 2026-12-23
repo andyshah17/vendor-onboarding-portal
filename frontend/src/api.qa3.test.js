@@ -59,6 +59,11 @@ describe('QA createVendor answers', () => {
   it.each([
     [{ id: 1 }, true],
     [{ id: Number.MAX_SAFE_INTEGER }, true],
+    [{ id: Number.MAX_SAFE_INTEGER + 1 }, false],
+    [{ id: 2 ** 53 + 2 }, false],
+    [{ id: 1e300 }, false],
+    [{ id: Number.POSITIVE_INFINITY }, false],
+    [{ id: 3, extra: 'kept' }, true],
     [{ id: '1' }, false],
     [{ id: 0 }, false],
     [{ id: -3 }, false],
@@ -86,15 +91,18 @@ describe('QA createVendor answers', () => {
     expect(error.status).toBe(0)
   })
 
-  it('422 keeps string messages only (empty string included), drops lists, objects, numbers, null', async () => {
+  it('422 keeps non-blank string messages only, drops empty, whitespace-only, lists, objects, numbers, null', async () => {
     mockFetch(() =>
       Promise.resolve(
-        jsonResponse({ errors: { email: 'Dup.', name: ['x'], phone: { a: 1 }, city: 3, pincode: null, address: '' } }, 422),
+        jsonResponse(
+          { errors: { email: 'Dup.', name: ['x'], phone: { a: 1 }, city: 3, pincode: null, address: '', status: ' \t\n\u00a0' } },
+          422,
+        ),
       ),
     )
     const error = await caught(createVendor({}))
     expect(error.status).toBe(422)
-    expect(error.fieldErrors).toEqual({ email: 'Dup.', address: '' })
+    expect(error.fieldErrors).toEqual({ email: 'Dup.' })
   })
 
   it.each([[{ errors: [] }], [{ errors: 'bad' }], [{ errors: null }], [{}], [null], [[]]])(

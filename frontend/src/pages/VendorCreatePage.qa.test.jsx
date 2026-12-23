@@ -404,7 +404,7 @@ describe('QA server answers', () => {
     await fillValid(user)
     await user.click(saveButton())
     const box = await screen.findByRole('alert')
-    expect(box).toHaveTextContent('Please check the highlighted values.')
+    expect(box).toHaveTextContent('The server rejected the request. Please try again.')
     expect(box).toHaveFocus()
     expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0)
     expect(saveButton()).toBeEnabled()
@@ -590,5 +590,60 @@ describe('QA accessibility', () => {
     // was changed by fillValid, the file by upload.
     expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0)
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('QA round 2: blank 422 messages and the safe-integer id gate', () => {
+  it('a 422 with only blank messages: rejected message, no bare "Email:" summary, nothing highlighted', async () => {
+    mockApi(() => Promise.resolve(jsonResponse({ errors: { email: '', name: '   ', phone: '\n\t' } }, 422)))
+    const user = userEvent.setup()
+    renderForm()
+    await fillValid(user)
+    await user.click(saveButton())
+    const box = await screen.findByRole('alert')
+    expect(box).toHaveTextContent('The server rejected the request. Please try again.')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(document.body.textContent).not.toMatch(/Email:/)
+    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0)
+    expectValuesKept()
+  })
+
+  it('a 422 mixing blank and real messages highlights only the real one', async () => {
+    mockApi(() =>
+      Promise.resolve(jsonResponse({ errors: { name: '', email: 'This email is already registered.', city: ' ' } }, 422)),
+    )
+    const user = userEvent.setup()
+    renderForm()
+    await fillValid(user)
+    await user.click(saveButton())
+    await waitFor(() => expect(field('Email')).toHaveFocus())
+    expect([...document.querySelectorAll('[aria-invalid="true"]')].map((el) => el.name)).toEqual(['email'])
+    const summary = screen.getByRole('alert')
+    expect(summary).toHaveTextContent('Please check the highlighted values.')
+    expect(within(summary).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it.each([
+    ['2^53', 2 ** 53],
+    ['2^53 + 2', 2 ** 53 + 2],
+    ['1e300', 1e300],
+  ])('201 with id %s: bad-answer message, no navigation to a wrong id', async (_name, id) => {
+    mockApi(() => Promise.resolve(jsonResponse({ id }, 201)))
+    const user = userEvent.setup()
+    renderForm()
+    await fillValid(user)
+    await user.click(saveButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent(BAD_ANSWER_ERROR)
+    expect(where()).toBe('/vendors/new')
+    expectValuesKept()
+  })
+
+  it('201 with id 2^53 - 1 (largest safe) navigates to that exact id', async () => {
+    mockApi(() => Promise.resolve(jsonResponse({ id: Number.MAX_SAFE_INTEGER }, 201)))
+    const user = userEvent.setup()
+    renderForm()
+    await fillValid(user)
+    await user.click(saveButton())
+    await waitFor(() => expect(where()).toBe('/vendors/9007199254740991'))
   })
 })
