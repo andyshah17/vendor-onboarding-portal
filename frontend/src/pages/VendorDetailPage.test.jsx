@@ -204,6 +204,17 @@ describe('VendorDetailPage: errors', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
+  it('an id that is not all digits shows "Vendor not found" without asking the server', async () => {
+    // %2e%2e is ".." once React Router decodes the address.
+    for (const url of ['/vendors/%2e%2e', '/vendors/.', '/vendors/abc', '/vendors/-1']) {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+      const { unmount } = renderAt(url)
+      expect(await screen.findByRole('heading', { name: 'Vendor not found' })).toBeInTheDocument()
+      expect(fetchMock).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
   it('a network error shows the message, and Try again asks again', async () => {
     const fetchMock = mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
     const user = userEvent.setup()

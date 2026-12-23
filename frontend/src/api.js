@@ -137,14 +137,18 @@ function isVendorBody(body) {
  * One vendor: GET /vendors/{id}.
  * Resolves to the vendor's fields plus id, created_at, updated_at and
  * documents: [{id, doc_type, uploaded_at}].
- * `id` is passed as the URL gave it ("abc" too): the backend decides
- * whether it is valid. A missing or deleted vendor throws ApiError with
- * status 404.
+ * `id` is the text from the address. A missing or deleted vendor, or an
+ * id that is not all digits, throws ApiError with status 404.
  */
 export async function getVendor(id) {
-  // encodeURIComponent turns "/" or "?" into %2F and %3F, so whatever is
-  // in the address bar stays one path part and cannot reach another URL.
-  const body = await getJson(`${API_BASE}/vendors/${encodeURIComponent(id)}`)
+  // Only an id made of the digits 0-9 is sent. Anything else could not be
+  // a vendor anyway (the server answers 404 for it), and some of it is
+  // dangerous: React Router decodes /vendors/%2e%2e to the id "..", and
+  // fetch would then ask for /vendors/.. which is the server's root URL.
+  // So we answer "not found" here, without a request. Which digit ids
+  // exist ("0", "007", a huge one) is still for the server to decide.
+  if (!/^[0-9]+$/.test(id)) throw new ApiError('Vendor not found.', { status: 404 })
+  const body = await getJson(`${API_BASE}/vendors/${id}`)
   if (!isVendorDetailBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
   return body
 }

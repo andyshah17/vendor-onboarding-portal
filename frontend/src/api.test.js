@@ -279,10 +279,24 @@ describe('getVendor', () => {
     expect(result.documents).toHaveLength(1)
   })
 
-  it('encodes the id, so a strange URL cannot reach another path', async () => {
-    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
-    await getVendor('1/../x?y')
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/vendors/1%2F..%2Fx%3Fy')
+  it('sends any all-digit id to the server as it is (the server decides)', async () => {
+    for (const id of ['0', '007', '9'.repeat(5000)]) {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+      await getVendor(id)
+      expect(fetchMock.mock.calls[0][0]).toBe(`http://localhost:8000/vendors/${id}`)
+    }
+  })
+
+  // "..", for example, would turn /vendors/.. into the server's root URL.
+  it('an id that is not all digits is "Vendor not found." (404) without a request', async () => {
+    for (const id of ['..', '.', 'abc', '-1', '1.5', '1/2', ' 1', '', '١']) {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+      const error = await getVendor(id).catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.status).toBe(404)
+      expect(error.message).toBe('Vendor not found.')
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
   })
 
   it('accepts a vendor with no documents', async () => {
