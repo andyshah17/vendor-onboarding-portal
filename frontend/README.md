@@ -4,14 +4,16 @@ React app for the Vendor Onboarding Portal, built with [Vite](https://vite.dev/)
 Plain JavaScript and plain CSS; it talks to the FastAPI backend with the
 browser's built-in `fetch`.
 
-Pages so far:
+Pages:
 
 | Address | Page |
 |---------|------|
 | `/` | Goes to `/vendors` |
 | `/vendors` | Vendor list: search, category/status filters, 10 per page |
-| `/vendors/new` | Placeholder (form comes in T6b) |
-| `/vendors/:id` | Placeholder (details come in T6c) |
+| `/vendors/new` | Add vendor: the form with its documents |
+| `/vendors/:id` | Vendor details: view or download each document, Edit, Delete (with a confirmation panel) |
+| `/vendors/:id/edit` | Edit vendor: the same form, filled in; documents left empty are kept |
+| anything else | Page not found |
 
 The list keeps its search, filters and page in the address bar
 (`/vendors?search=acme&category=IT&page=2`), so Back, refresh and copied
@@ -39,6 +41,9 @@ npm run dev
 
 Open http://localhost:5173. The backend only accepts browser requests from
 this address (its `FRONTEND_ORIGIN` setting), so keep Vite's default port.
+
+If PowerShell says running scripts is disabled, use `npm.cmd` in place of
+`npm` (for example `npm.cmd run dev`).
 
 If the list says "Could not reach the server. Is the backend running?",
 start the backend and refresh.
@@ -82,11 +87,22 @@ src/
   main.jsx            starts React inside the router
   App.jsx             header and the list of routes
   api.js              every backend call; turns errors into one shape
+  validation.js       browser copy of backend/app/validation.py (keep in sync)
   choices.js          category and status lists (same as validation.py)
   format.js           date and count formatting
+  ErrorBoundary.jsx   shows a message instead of a blank page on a crash
   index.css           the one stylesheet
+  components/
+    VendorForm.jsx    the vendor form, shared by create and edit
+    StatusBadge.jsx   the Active/Inactive label
   pages/
     VendorListPage.jsx
-    Placeholders.jsx  "coming soon" and "page not found"
+    VendorCreatePage.jsx
+    VendorDetailPage.jsx
+    VendorEditPage.jsx
+    Placeholders.jsx  "page not found"
   test/               test setup and the fake-fetch helpers
+
+Tests sit next to the file they test. `*.qa.test.js(x)` (and `.qa2`,
+`.qa3`, ...) are the QA tester's; `*.test.js(x)` are the developer's.
 ```
