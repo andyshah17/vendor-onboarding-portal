@@ -181,11 +181,14 @@ async function requestJson(url, options = {}) {
 
 // The {field: message} map from a 422 body. Only text messages are kept:
 // the form shows each one next to its field, and a list or an object
-// there would show up as "[object Object]". Anything else counts as {}.
+// there would show up as "[object Object]", and an empty one as a bare
+// "Email:" in the summary. Anything else counts as {}.
 function textErrors(body) {
   const errors = body?.errors
   if (errors === null || typeof errors !== 'object' || Array.isArray(errors)) return {}
-  return Object.fromEntries(Object.entries(errors).filter(([, message]) => typeof message === 'string'))
+  return Object.fromEntries(
+    Object.entries(errors).filter(([, message]) => typeof message === 'string' && message.trim() !== ''),
+  )
 }
 
 // A body that is not JSON (e.g. a proxy's HTML error page) counts as empty.

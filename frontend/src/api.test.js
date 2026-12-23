@@ -223,6 +223,13 @@ describe('createVendor', () => {
     expect(error.fieldErrors).toEqual({ email: 'Taken.' })
   })
 
+  it('drops empty and whitespace-only messages from a 422', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { email: '', name: '  \n ', city: 'City is required.' } }, 422)))
+    const error = await createVendor(fields, {}).catch((e) => e)
+    expect(error.fieldErrors).toEqual({ city: 'City is required.' })
+    expect(error.message).toBe('Please check the highlighted values.')
+  })
+
   it('network failure and 500 become friendly errors', async () => {
     mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
     expect((await createVendor(fields, {}).catch((e) => e)).message).toBe(NETWORK_ERROR)
