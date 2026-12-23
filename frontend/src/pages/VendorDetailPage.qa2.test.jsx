@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
+import { getVendor } from '../api'
 import { jsonResponse, listPage, mockFetch, vendor } from '../test/fetchMock'
 
 // One vendor as GET /vendors/{id} returns it (see get_vendor in
@@ -94,46 +95,76 @@ afterEach(() => {
 })
 
 describe('QA detail: ids typed in the address', () => {
-  // [address typed, URL the page must ask for]. The backend's parse_id
-  // (backend/app/vendors.py) answers 404 for all of them.
+  // Decided 2026-12-23 (T6c): getVendor only sends ids made of the digits
+  // 0-9. Any other id is "Vendor not found" straight away, with no request.
+  // Each row: [address typed, why it is here].
   it.each([
-    ['/vendors/abc', 'http://localhost:8000/vendors/abc'],
-    ['/vendors/0', 'http://localhost:8000/vendors/0'],
-    ['/vendors/-1', 'http://localhost:8000/vendors/-1'],
-    ['/vendors/1e3', 'http://localhost:8000/vendors/1e3'],
-    ['/vendors/1%2F2', 'http://localhost:8000/vendors/1%2F2'],
-    ['/vendors/%3Fx=1', 'http://localhost:8000/vendors/%3Fx%3D1'],
-    ['/vendors/%E0%A5%A7', 'http://localhost:8000/vendors/%E0%A5%A7'], // Devanagari digit one
-    ['/vendors/caf%C3%A9', 'http://localhost:8000/vendors/caf%C3%A9'],
-  ])('%s asks for %s and shows "Vendor not found"', async (address, fetched) => {
+    ['/vendors/abc', 'letters'],
+    ['/vendors/-1', 'a minus sign'],
+    ['/vendors/1e3', 'a number in e-notation'],
+    ['/vendors/1%2F2', 'an encoded slash'],
+    ['/vendors/%3Fx=1', 'an encoded question mark'],
+    ['/vendors/%E0%A5%A7', 'the Devanagari digit one'],
+    ['/vendors/caf%C3%A9', 'an accented letter'],
+    ['/vendors/%2e%2e', '".." (fetch would read /vendors/.. as /)'],
+    ['/vendors/%2E%2E', '".." in capitals'],
+    ['/vendors/.%2e', '".." half encoded'],
+    ['/vendors/%2e', '"." (fetch would read /vendors/. as the list)'],
+    ['/vendors/%205', 'a leading space'],
+    ['/vendors/5%20', 'a trailing space'],
+    ['/vendors/5%0A', 'a trailing newline'],
+    ['/vendors/+1', 'a plus sign'],
+    ['/vendors/%D9%A5', 'the Arabic-Indic digit five'],
+    ['/vendors/%EF%BC%95', 'the full-width digit five'],
+  ])('%s (%s) shows "Vendor not found" and sends no request', async (address) => {
     const fetchMock = mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
     renderAt(address)
     expect(await screen.findByRole('heading', { name: 'Vendor not found' })).toBeInTheDocument()
-    expect(fetchMock.mock.calls[0][0]).toBe(fetched)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  // "." and ".." are not changed by encodeURIComponent, and fetch reads
-  // /vendors/.. as "/" and /vendors/. as "/vendors/" (the list). A real
-  // browser already turns /vendors/%2e%2e into / in its address bar, so
-  // this is defence in depth.
-  it.each(['/vendors/%2e%2e', '/vendors/%2E%2E', '/vendors/.%2e', '/vendors/%2e'])(
-    '%s asks only for a single /vendors/<id> URL (no path tricks)',
-    async (address) => {
-      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
-      renderAt(address)
-      await screen.findByRole('heading', { name: /not found/ })
-      for (const [url] of fetchMock.mock.calls) {
-        expect(new URL(url).pathname).toMatch(/^\/vendors\/[^/]+$/)
-      }
-    },
-  )
+  it('the not-found view for a non-digit id has no Try again, so it can never send a request', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail(5))))
+    renderAt('/vendors/abc')
+    await screen.findByRole('heading', { name: 'Vendor not found' })
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
-  it('a 5000-digit id is sent as it is and shows "Vendor not found"', async () => {
-    const id = '9'.repeat(5000)
+  // Digit ids still go to the server, which decides whether they exist.
+  it.each([
+    ['/vendors/0', 'http://localhost:8000/vendors/0'],
+    ['/vendors/007', 'http://localhost:8000/vendors/007'],
+    ['/vendors/' + '9'.repeat(5000), 'http://localhost:8000/vendors/' + '9'.repeat(5000)],
+  ])('a digit id is still sent to the server: %s', async (address, fetched) => {
     const fetchMock = mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
-    renderAt(`/vendors/${id}`)
+    renderAt(address)
     expect(await screen.findByRole('heading', { name: 'Vendor not found' })).toBeInTheDocument()
-    expect(fetchMock.mock.calls[0][0]).toBe(`http://localhost:8000/vendors/${id}`)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([fetched])
+  })
+
+  it('/vendors/ (an empty id) shows the list, not a detail page', async () => {
+    const fetchMock = fakeBackend()
+    renderAt('/vendors/')
+    await screen.findByRole('link', { name: 'Vendor number 7' })
+    expect(fetchMock.mock.calls.every(([url]) => new URL(url).pathname === '/vendors')).toBe(true)
+  })
+
+  // Ids that cannot come from an address, called straight on getVendor.
+  it.each([[''], [undefined], [null], ['5\n'], ['\n5']])('getVendor(%j) is a 404 with no request', async (id) => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail(5))))
+    const error = await getVendor(id).catch((e) => e)
+    expect(error.status).toBe(404)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('from a non-digit id to a real one: the real vendor is fetched and shown', async () => {
+    const fetchMock = fakeBackend()
+    renderAt('/vendors/abc')
+    await screen.findByRole('heading', { name: 'Vendor not found' })
+    press('test-go-to-2')
+    await heading(2)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['http://localhost:8000/vendors/2'])
   })
 })
 
@@ -268,6 +299,17 @@ describe('QA detail: the way in from the list and the form', () => {
       status: 'Active',
     })
     expect(screen.getByLabelText('Category')).toHaveValue('IT')
+  })
+
+  it('the list\'s name cell (class name-cell) still holds the link to the vendor', async () => {
+    fakeBackend()
+    renderAt('/vendors')
+    const link = await screen.findByRole('link', { name: 'Vendor number 7' })
+    expect(link.closest('td')).toHaveClass('name-cell')
+    expect(link).toHaveAttribute('href', '/vendors/7')
+    // Only the name cell has the class; the other cells of the row do not.
+    const cells = [...link.closest('tr').querySelectorAll('td')]
+    expect(cells.filter((cell) => cell.classList.contains('name-cell'))).toHaveLength(1)
   })
 
   it('saving the create form lands on the new vendor\'s page with "Vendor created."', async () => {

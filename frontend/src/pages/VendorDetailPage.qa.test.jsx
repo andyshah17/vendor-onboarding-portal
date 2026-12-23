@@ -126,6 +126,20 @@ describe('QA detail: the shape gate on hostile answers', () => {
     expect(titleRules.some((rule) => /overflow-wrap:\s*anywhere|word-break:\s*break-word/.test(rule))).toBe(true)
   })
 
+  it('every h1 wraps a long word (the global h1 rule has overflow-wrap: anywhere)', () => {
+    expect(/\nh1 \{([^}]*)\}/.exec(css)[1]).toMatch(/overflow-wrap:\s*anywhere/)
+  })
+
+  it('in the list table only the name cell wraps; the table itself keeps nowrap', () => {
+    expect(/\n\.vendor-table \{([^}]*)\}/.exec(css)[1]).toMatch(/white-space:\s*nowrap/)
+    const nameCell = /\.vendor-table \.name-cell \{([^}]*)\}/.exec(css)[1]
+    expect(nameCell).toMatch(/white-space:\s*normal/)
+    expect(nameCell).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(nameCell).toMatch(/max-width:\s*20rem/)
+    // No other rule turns wrapping back on for every cell.
+    expect(css).not.toMatch(/\.vendor-table (td|th) \{[^}]*white-space:\s*normal/)
+  })
+
   it('null in every field but id and documents shows blanks (GST "—") without crashing', async () => {
     const empty = { name: null, email: null, phone: null, pan_number: null, gst_number: null, category: null }
     answerWith(detail({ ...empty, address: null, city: null, pincode: null, status: null, created_at: null, updated_at: null }))

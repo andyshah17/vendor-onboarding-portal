@@ -369,7 +369,11 @@ describe('QA server answers', () => {
     mockApi(() => Promise.resolve(jsonResponse({ errors: { name: '<img src=x onerror=alert(1)>' } }, 422)))
     const user = userEvent.setup()
     renderForm()
-    await fillValid(user)
+    // Filled with fireEvent.change, not typed key by key: typing speed is
+    // not what this test checks, and typing made it time out under load.
+    for (const [label, value] of Object.entries(TEXT)) fireEvent.change(field(label), { target: { value } })
+    await user.selectOptions(field('Category'), 'Logistics')
+    await user.upload(field('PAN card copy'), pdf())
     await user.click(saveButton())
     await waitFor(() => expect(field('Vendor name')).toHaveAccessibleDescription('<img src=x onerror=alert(1)>'))
     expect(document.querySelector('img')).toBeNull()
