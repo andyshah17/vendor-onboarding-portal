@@ -2,6 +2,7 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import ErrorBoundary from './ErrorBoundary'
 import VendorCreatePage from './pages/VendorCreatePage'
 import VendorDetailPage from './pages/VendorDetailPage'
+import VendorEditPage from './pages/VendorEditPage'
 import VendorListPage from './pages/VendorListPage'
 import { NotFoundPage } from './pages/Placeholders'
 
@@ -23,6 +24,7 @@ export function AppRoutes() {
         <Route path="/vendors" element={<VendorListPage />} />
         <Route path="/vendors/new" element={<VendorCreatePage />} />
         <Route path="/vendors/:id" element={<VendorDetailPage />} />
+        <Route path="/vendors/:id/edit" element={<VendorEditPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </ErrorBoundary>
