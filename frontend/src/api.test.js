@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   API_BASE,
   ApiError,
@@ -6,6 +6,7 @@ import {
   NETWORK_ERROR,
   buildListUrl,
   createVendor,
+  deleteVendor,
   documentUrl,
   getVendor,
   listVendors,
@@ -461,5 +462,64 @@ describe('updateVendor', () => {
     expect((await updateVendor('5', fields, {}).catch((e) => e)).message).toBe(NETWORK_ERROR)
     mockFetch(() => Promise.resolve(jsonResponse({ detail: 'boom' }, 500)))
     expect((await updateVendor('5', fields, {}).catch((e) => e)).status).toBe(500)
+  })
+})
+
+describe('deleteVendor', () => {
+  // A 204 "No Content" answer, as DELETE /vendors/{id} sends it. json is a
+  // spy so the test can check it is never called: there is no body to read,
+  // and a real Response would throw if asked to read one as JSON.
+  function noContentResponse() {
+    return { ok: true, status: 204, json: vi.fn(() => Promise.reject(new SyntaxError('Unexpected end of JSON input'))) }
+  }
+
+  it('sends DELETE to /vendors/{id}', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(noContentResponse()))
+    await deleteVendor('5')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/vendors/5')
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE')
+  })
+
+  it('a 204 resolves with nothing, without reading a body', async () => {
+    const response = noContentResponse()
+    mockFetch(() => Promise.resolve(response))
+    await expect(deleteVendor('5')).resolves.toBeUndefined()
+    expect(response.json).not.toHaveBeenCalled()
+  })
+
+  it('a 404 (missing or already deleted) throws with status 404 and the server message', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
+    const error = await deleteVendor('5').catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(404)
+    expect(error.message).toBe('Vendor not found.')
+  })
+
+  it('an id that is not all digits is a 404 with no request sent', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(noContentResponse()))
+    for (const id of ['abc', '..', '5a', '', '-1', '1.5']) {
+      const error = await deleteVendor(id).catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.status).toBe(404)
+      expect(error.message).toBe('Vendor not found.')
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a network failure throws the friendly message', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    const error = await deleteVendor('5').catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(0)
+    expect(error.message).toBe(NETWORK_ERROR)
+  })
+
+  it('a 500 throws with its status and the "server had a problem" message', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ detail: 'boom' }, 500)))
+    const error = await deleteVendor('5').catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(500)
+    expect(error.message).toBe('The server had a problem (error 500). Please try again.')
   })
 })
