@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { API_BASE, ApiError, BAD_ANSWER_ERROR, NETWORK_ERROR, buildListUrl, createVendor, listVendors } from './api'
+import {
+  API_BASE,
+  ApiError,
+  BAD_ANSWER_ERROR,
+  NETWORK_ERROR,
+  buildListUrl,
+  createVendor,
+  documentUrl,
+  getVendor,
+  listVendors,
+} from './api'
 import { jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
 describe('buildListUrl', () => {
@@ -253,5 +263,109 @@ describe('createVendor', () => {
       expect(error).toBeInstanceOf(ApiError)
       expect(error.message).toBe(BAD_ANSWER_ERROR)
     }
+  })
+})
+
+describe('getVendor', () => {
+  // One vendor as GET /vendors/{id} returns it: the list fields plus documents.
+  const detail = (overrides = {}) =>
+    vendor({ id: 5, documents: [{ id: 9, doc_type: 'PAN_CARD', uploaded_at: '2026-12-22T10:30:15' }], ...overrides })
+
+  it('calls GET /vendors/{id} and returns the vendor', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    const result = await getVendor('5')
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/vendors/5')
+    expect(result.id).toBe(5)
+    expect(result.documents).toHaveLength(1)
+  })
+
+  it('sends any all-digit id to the server as it is (the server decides)', async () => {
+    for (const id of ['0', '007', '9'.repeat(5000)]) {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+      await getVendor(id)
+      expect(fetchMock.mock.calls[0][0]).toBe(`http://localhost:8000/vendors/${id}`)
+    }
+  })
+
+  // "..", for example, would turn /vendors/.. into the server's root URL.
+  it('an id that is not all digits is "Vendor not found." (404) without a request', async () => {
+    for (const id of ['..', '.', 'abc', '-1', '1.5', '1/2', ' 1', '', '١']) {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+      const error = await getVendor(id).catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.status).toBe(404)
+      expect(error.message).toBe('Vendor not found.')
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  })
+
+  it('accepts a vendor with no documents', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail({ documents: [] }))))
+    expect((await getVendor('5')).documents).toEqual([])
+  })
+
+  it('a 404 throws ApiError with status 404 and the server message', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
+    const error = await getVendor('99').catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(404)
+    expect(error.message).toBe('Vendor not found.')
+  })
+
+  it('rejects a body that is not a vendor object', async () => {
+    for (const body of [null, [], 'text', {}]) {
+      mockFetch(() => Promise.resolve(jsonResponse(body)))
+      const error = await getVendor('5').catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects a vendor without a positive whole-number id', async () => {
+    for (const id of [undefined, '5', 0, -1, 1.5, 2 ** 53]) {
+      mockFetch(() => Promise.resolve(jsonResponse(detail({ id }))))
+      expect((await getVendor('5').catch((e) => e)).message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects documents that are missing or not a list', async () => {
+    for (const documents of [undefined, null, {}, 'PAN_CARD']) {
+      mockFetch(() => Promise.resolve(jsonResponse(detail({ documents }))))
+      expect((await getVendor('5').catch((e) => e)).message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects a document without a usable id or doc_type', async () => {
+    const badDocuments = [
+      null,
+      [],
+      { doc_type: 'PAN_CARD' },
+      { id: '9', doc_type: 'PAN_CARD' },
+      { id: 0, doc_type: 'PAN_CARD' },
+      { id: 9 },
+      { id: 9, doc_type: null },
+    ]
+    for (const document of badDocuments) {
+      mockFetch(() => Promise.resolve(jsonResponse(detail({ documents: [document] }))))
+      expect((await getVendor('5').catch((e) => e)).message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('network failure and 500 become friendly errors', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    expect((await getVendor('5').catch((e) => e)).message).toBe(NETWORK_ERROR)
+    mockFetch(() => Promise.resolve(jsonResponse({ detail: 'boom' }, 500)))
+    expect((await getVendor('5').catch((e) => e)).status).toBe(500)
+  })
+})
+
+describe('documentUrl', () => {
+  it('points at GET /documents/{id}, which the browser shows inline', () => {
+    expect(documentUrl(9)).toBe('http://localhost:8000/documents/9')
+  })
+
+  it('adds ?download=1 when a download is asked for', () => {
+    expect(documentUrl(9, { download: true })).toBe('http://localhost:8000/documents/9?download=1')
+    expect(documentUrl(9, { download: false })).toBe('http://localhost:8000/documents/9')
   })
 })

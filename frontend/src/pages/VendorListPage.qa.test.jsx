@@ -467,9 +467,12 @@ describe('QA list: hand-typed URLs', () => {
     expect(currentUrl()).toBe('/vendors')
   })
 
-  it('/vendors/%3Cscript%3E placeholder shows the id as text', () => {
+  // Was a placeholder test; the detail page (T6c) replaced the placeholder.
+  // The safety point stays: a script in the address is never run or added.
+  it('/vendors/%3Cscript%3E shows "Vendor not found" (backend 404) and creates no script element', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
     const { container } = renderAt('/vendors/%3Cscript%3Ealert(1)%3C%2Fscript%3E')
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('<script>')
+    expect(await screen.findByRole('heading', { name: 'Vendor not found' })).toBeInTheDocument()
     expect(container.querySelector('script')).toBeNull()
   })
 })

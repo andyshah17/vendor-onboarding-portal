@@ -32,6 +32,9 @@ body {
 h1 {
   font-size: 1.6rem;
   margin: 0;
+  /* A vendor name can be 100 characters with no space; let it break
+     instead of pushing the page wider than the screen. */
+  overflow-wrap: anywhere;
 }
 
 a {
@@ -195,6 +198,16 @@ a:hover {
   font-size: 0.85rem;
   color: var(--muted);
   background: var(--background);
+}
+
+/* The name is the one cell that may wrap: a 100-character name with no
+   space would otherwise make the table very wide. min-width keeps short
+   names on one line; max-width is where a long one starts wrapping. */
+.vendor-table .name-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 10rem;
+  max-width: 20rem;
 }
 
 .vendor-table tbody tr:last-child td {
@@ -424,4 +437,76 @@ a:hover {
   background: var(--success-bg);
   color: var(--success-text);
   border-radius: 6px;
+}
+
+/* ---------- Vendor detail page ---------- */
+
+/* The "Back to vendors" link sits alone above the heading. */
+.back-link {
+  display: inline-block;
+  margin-bottom: 1rem;
+}
+
+.detail-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+/* The badge keeps its own small size inside the big heading. */
+.detail-title .badge {
+  font-weight: normal;
+}
+
+.detail-page h2 {
+  font-size: 1.2rem;
+  margin: 1.5rem 0 0.75rem;
+}
+
+/* Label above value on small screens; the grid below puts them side by side. */
+.detail-list {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.detail-list dt {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.detail-list dd {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere; /* a long email or address wraps instead of overflowing */
+}
+
+.detail-list dd:last-child {
+  margin-bottom: 0;
+}
+
+/* Laptop and wider: two columns, labels on the left, values on the right.
+   Same breakpoint as the form's two-column grid. */
+@media (min-width: 720px) {
+  .detail-list {
+    display: grid;
+    grid-template-columns: 10rem 1fr;
+    gap: 0.6rem 1.5rem;
+  }
+
+  .detail-list dd {
+    margin: 0;
+  }
+}
+
+.document-actions {
+  display: flex;
+  gap: 1rem;
+}
+
+.detail-page > .error-box .button {
+  margin-top: 0.25rem;
 }

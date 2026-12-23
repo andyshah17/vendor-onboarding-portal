@@ -1,0 +1,299 @@
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { describe, expect, it } from 'vitest'
+import { AppRoutes } from '../App'
+import { BAD_ANSWER_ERROR, NETWORK_ERROR } from '../api'
+import { jsonResponse, mockFetch, vendor } from '../test/fetchMock'
+
+// One vendor as GET /vendors/{id} returns it: the list fields plus documents.
+function detail(overrides = {}) {
+  return vendor({
+    id: 5,
+    name: 'Acme Traders',
+    email: 'contact@acme.co.in',
+    phone: '9876543210',
+    pan_number: 'ABCDE1234F',
+    gst_number: null,
+    category: 'Logistics',
+    address: '12 MG Road',
+    city: 'Pune',
+    pincode: '411001',
+    status: 'Active',
+    created_at: '2026-12-20T09:00:00',
+    updated_at: '2026-12-22T18:45:00',
+    documents: [],
+    ...overrides,
+  })
+}
+
+const panCard = { id: 11, doc_type: 'PAN_CARD', uploaded_at: '2026-12-20T09:00:00' }
+const gstCertificate = { id: 12, doc_type: 'GST_CERTIFICATE', uploaded_at: '2026-12-21T09:00:00' }
+const cancelledCheque = { id: 13, doc_type: 'CANCELLED_CHEQUE', uploaded_at: '2026-12-22T09:00:00' }
+
+// A promise the test resolves by hand, to hold a request "in flight".
+function deferred() {
+  let resolve
+  const promise = new Promise((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+// Shows the current address and its router state, so tests can check them.
+// `onLocation` lets a test keep the latest location object.
+function LocationDisplay({ onLocation }) {
+  const location = useLocation()
+  onLocation?.(location)
+  return (
+    <div data-testid="location">
+      {location.pathname} {JSON.stringify(location.state)}
+    </div>
+  )
+}
+
+// A button that moves to another vendor inside the same router, like
+// Back/Forward would, without leaving the detail page.
+function GoTo({ to }) {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(to)}>
+      Go to {to}
+    </button>
+  )
+}
+
+function renderAt(entry, { onLocation, goTo } = {}) {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <AppRoutes />
+      <LocationDisplay onLocation={onLocation} />
+      {goTo && <GoTo to={goTo} />}
+    </MemoryRouter>,
+  )
+}
+
+// The value next to a label in the details list (<dt>label</dt><dd>value</dd>).
+function valueOf(label) {
+  const term = screen.getByText(label, { selector: 'dt' })
+  return term.nextElementSibling.textContent
+}
+
+describe('VendorDetailPage: details', () => {
+  it('asks the backend for the vendor in the URL', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    renderAt('/vendors/5')
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/vendors/5')
+  })
+
+  it('shows "Loading…" until the answer comes', async () => {
+    const answer = deferred()
+    mockFetch(() => answer.promise)
+    renderAt('/vendors/5')
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    await act(async () => answer.resolve(jsonResponse(detail())))
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
+  it('shows the name, the status badge and every field, dates formatted', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    renderAt('/vendors/5')
+    const heading = await screen.findByRole('heading', { level: 1 })
+    expect(heading).toHaveTextContent('Acme Traders')
+    expect(within(heading).getByText('Active')).toHaveClass('badge', 'badge-active')
+
+    expect(valueOf('Email')).toBe('contact@acme.co.in')
+    expect(valueOf('Phone')).toBe('9876543210')
+    expect(valueOf('PAN number')).toBe('ABCDE1234F')
+    expect(valueOf('Category')).toBe('Logistics')
+    expect(valueOf('Address')).toBe('12 MG Road')
+    expect(valueOf('City')).toBe('Pune')
+    expect(valueOf('Pincode')).toBe('411001')
+    expect(valueOf('Created')).toBe('20 Dec 2026')
+    expect(valueOf('Last updated')).toBe('22 Dec 2026')
+  })
+
+  it('shows "—" when there is no GST number, and the number when there is one', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail({ gst_number: null }))))
+    const { unmount } = renderAt('/vendors/5')
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(valueOf('GST number')).toBe('—')
+    unmount()
+
+    mockFetch(() => Promise.resolve(jsonResponse(detail({ gst_number: '27ABCDE1234F1Z5' }))))
+    renderAt('/vendors/5')
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(valueOf('GST number')).toBe('27ABCDE1234F1Z5')
+  })
+
+  it('has a "Back to vendors" link to the list', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    renderAt('/vendors/5')
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(screen.getByRole('link', { name: 'Back to vendors' })).toHaveAttribute('href', '/vendors')
+  })
+})
+
+describe('VendorDetailPage: documents', () => {
+  // The rows of the Documents table, header row left out.
+  async function documentRows() {
+    const table = await screen.findByRole('table')
+    return within(table).getAllByRole('row').slice(1)
+  }
+
+  it('lists all three types in a fixed order, with view and download links', async () => {
+    // Sent in a different order on purpose: the page must not follow it.
+    mockFetch(() => Promise.resolve(jsonResponse(detail({ documents: [cancelledCheque, panCard, gstCertificate] }))))
+    renderAt('/vendors/5')
+    const rows = await documentRows()
+    expect(rows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual([
+      'PAN card',
+      'GST certificate',
+      'Cancelled cheque',
+    ])
+    expect(within(rows[0]).getAllByRole('cell')[1]).toHaveTextContent('20 Dec 2026')
+    expect(screen.getAllByRole('link', { name: /^(View|Download) / })).toHaveLength(6)
+
+    const cases = [
+      ['PAN card', 11],
+      ['GST certificate', 12],
+      ['Cancelled cheque', 13],
+    ]
+    for (const [label, id] of cases) {
+      const view = screen.getByRole('link', { name: `View ${label}` })
+      expect(view).toHaveAttribute('href', `http://localhost:8000/documents/${id}`)
+      expect(view).toHaveAttribute('target', '_blank')
+      expect(view).toHaveAttribute('rel', 'noopener noreferrer')
+      const download = screen.getByRole('link', { name: `Download ${label}` })
+      expect(download).toHaveAttribute('href', `http://localhost:8000/documents/${id}?download=1`)
+      expect(download).not.toHaveAttribute('target')
+    }
+  })
+
+  it('shows "Not uploaded" and no links for a missing type', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail({ documents: [panCard] }))))
+    renderAt('/vendors/5')
+    const rows = await documentRows()
+    expect(rows).toHaveLength(3)
+    expect(within(rows[0]).getAllByRole('link')).toHaveLength(2)
+    for (const row of rows.slice(1)) {
+      expect(row).toHaveTextContent('Not uploaded')
+      expect(within(row).queryAllByRole('link')).toHaveLength(0)
+    }
+  })
+
+  it('ignores a document type it does not know', async () => {
+    const odd = { id: 99, doc_type: 'PASSPORT', uploaded_at: '2026-12-22T09:00:00' }
+    mockFetch(() => Promise.resolve(jsonResponse(detail({ documents: [panCard, odd] }))))
+    renderAt('/vendors/5')
+    const rows = await documentRows()
+    expect(rows).toHaveLength(3)
+    expect(screen.queryByText(/PASSPORT/)).toBeNull()
+    expect(document.querySelector('a[href$="/documents/99"]')).toBeNull()
+  })
+})
+
+describe('VendorDetailPage: errors', () => {
+  it('a 404 shows "Vendor not found" with a way back to the list', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ error: 'Vendor not found.' }, 404)))
+    renderAt('/vendors/404')
+    expect(await screen.findByRole('heading', { name: 'Vendor not found' })).toBeInTheDocument()
+    expect(screen.getByText('This vendor does not exist or was deleted.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to vendors' })).toHaveAttribute('href', '/vendors')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('an id that is not all digits shows "Vendor not found" without asking the server', async () => {
+    // %2e%2e is ".." once React Router decodes the address.
+    for (const url of ['/vendors/%2e%2e', '/vendors/.', '/vendors/abc', '/vendors/-1']) {
+      const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(detail())))
+      const { unmount } = renderAt(url)
+      expect(await screen.findByRole('heading', { name: 'Vendor not found' })).toBeInTheDocument()
+      expect(fetchMock).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it('a network error shows the message, and Try again asks again', async () => {
+    const fetchMock = mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    const user = userEvent.setup()
+    renderAt('/vendors/5')
+    expect(await screen.findByRole('alert')).toHaveTextContent(NETWORK_ERROR)
+
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(detail())))
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: /Acme Traders/ })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a 500 shows the server-problem message with Try again', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ detail: 'boom' }, 500)))
+    renderAt('/vendors/5')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/error 500/)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('an answer of the wrong shape shows the bad-answer message with Try again', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ items: [] })))
+    renderAt('/vendors/5')
+    expect(await screen.findByRole('alert')).toHaveTextContent(BAD_ANSWER_ERROR)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+})
+
+describe('VendorDetailPage: moving between vendors', () => {
+  it('shows vendor 2 after moving from 1 to 2, even when 1 answers late', async () => {
+    const first = deferred()
+    mockFetch((url) => {
+      if (url.endsWith('/vendors/1')) return first.promise
+      return Promise.resolve(jsonResponse(detail({ id: 2, name: 'Second Vendor' })))
+    })
+    const user = userEvent.setup()
+    renderAt('/vendors/1', { goTo: '/vendors/2' })
+    await user.click(screen.getByRole('button', { name: 'Go to /vendors/2' }))
+    expect(await screen.findByRole('heading', { name: /Second Vendor/ })).toBeInTheDocument()
+
+    await act(async () => first.resolve(jsonResponse(detail({ id: 1, name: 'First Vendor' }))))
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Second Vendor')
+    expect(screen.queryByText(/First Vendor/)).toBeNull()
+  })
+})
+
+describe('VendorDetailPage: "Vendor created."', () => {
+  it('is shown after a create, stays, and the history entry loses the flag', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    let latest
+    const { unmount } = renderAt(
+      { pathname: '/vendors/5', state: { created: true } },
+      { onLocation: (location) => (latest = location) },
+    )
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+
+    // The entry was replaced without the state, but the message stays.
+    expect(screen.getByTestId('location')).toHaveTextContent('/vendors/5 null')
+    expect(screen.getByRole('status')).toHaveTextContent('Vendor created.')
+
+    // A refresh (or Back/Forward to this entry) renders it again from the
+    // stored entry, which no longer carries the flag.
+    unmount()
+    renderAt(latest)
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(screen.queryByText('Vendor created.')).toBeNull()
+  })
+
+  it('is not shown on a normal visit', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(detail())))
+    renderAt('/vendors/5')
+    await screen.findByRole('heading', { name: /Acme Traders/ })
+    expect(screen.queryByText('Vendor created.')).toBeNull()
+  })
+
+  it('is still shown when loading the vendor fails', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    renderAt({ pathname: '/vendors/5', state: { created: true } })
+    expect(await screen.findByRole('alert')).toHaveTextContent(NETWORK_ERROR)
+    expect(screen.getByRole('status')).toHaveTextContent('Vendor created.')
+  })
+})

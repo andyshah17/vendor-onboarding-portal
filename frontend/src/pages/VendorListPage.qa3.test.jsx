@@ -94,6 +94,14 @@ describe('QA3 list: Back / Forward / links during a pending search', () => {
   it('a vendor link clicked during the wait: the timer does not pull the user back; Back shows the list again', async () => {
     const user = userEvent.setup()
     const fetchMock = echoBackend()
+    // Since T6c /vendors/7 is the real detail page, so GET /vendors/7 must
+    // answer with one vendor; every other URL still gets the list body.
+    const listAnswer = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation((url) =>
+      new URL(url).pathname === '/vendors/7'
+        ? Promise.resolve(jsonResponse({ ...vendor({ id: 7, name: 'Vendor 7' }), documents: [] }))
+        : listAnswer(url),
+    )
     renderAt('/vendors')
     await screen.findByText('Row for []')
 
@@ -102,7 +110,7 @@ describe('QA3 list: Back / Forward / links during a pending search', () => {
     expect(currentUrl()).toBe('/vendors/7')
     await afterDebounce()
     expect(currentUrl()).toBe('/vendors/7')
-    expect(screen.getByRole('heading', { name: 'Vendor 7' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: /Vendor 7/ })).toBeInTheDocument()
 
     back()
     await waitFor(() => expect(currentUrl()).toBe('/vendors'))

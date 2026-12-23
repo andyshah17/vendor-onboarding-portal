@@ -133,6 +133,56 @@ function isVendorBody(body) {
   )
 }
 
+/**
+ * One vendor: GET /vendors/{id}.
+ * Resolves to the vendor's fields plus id, created_at, updated_at and
+ * documents: [{id, doc_type, uploaded_at}].
+ * `id` is the text from the address. A missing or deleted vendor, or an
+ * id that is not all digits, throws ApiError with status 404.
+ */
+export async function getVendor(id) {
+  // Only an id made of the digits 0-9 is sent. Anything else could not be
+  // a vendor anyway (the server answers 404 for it), and some of it is
+  // dangerous: React Router decodes /vendors/%2e%2e to the id "..", and
+  // fetch would then ask for /vendors/.. which is the server's root URL.
+  // So we answer "not found" here, without a request. Which digit ids
+  // exist ("0", "007", a huge one) is still for the server to decide.
+  if (!/^[0-9]+$/.test(id)) throw new ApiError('Vendor not found.', { status: 404 })
+  const body = await getJson(`${API_BASE}/vendors/${id}`)
+  if (!isVendorDetailBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
+  return body
+}
+
+// The detail page builds document links from each document's id and picks
+// the row by doc_type, so those two must be usable. Other fields are only
+// shown as text, where a missing one shows as blank instead of crashing.
+function isVendorDetailBody(body) {
+  return isVendorBody(body) && Array.isArray(body.documents) && body.documents.every(isDocument)
+}
+
+function isDocument(doc) {
+  return (
+    doc !== null &&
+    typeof doc === 'object' &&
+    !Array.isArray(doc) &&
+    Number.isSafeInteger(doc.id) &&
+    doc.id >= 1 &&
+    typeof doc.doc_type === 'string'
+  )
+}
+
+/**
+ * The address of one stored document: GET /documents/{docId}.
+ * The page puts it straight in a link (no fetch here): the browser opens
+ * or saves the file itself. The server's Content-Disposition header says
+ * which: "inline" (show it in the tab) by default, "attachment" (save it)
+ * with ?download=1.
+ */
+export function documentUrl(docId, { download = false } = {}) {
+  const url = `${API_BASE}/documents/${encodeURIComponent(docId)}`
+  return download ? `${url}?download=1` : url
+}
+
 // Shared by every GET.
 function getJson(url) {
   return requestJson(url)
