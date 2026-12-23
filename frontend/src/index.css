@@ -540,3 +540,59 @@ a:hover {
   color: var(--note-text);
   border-radius: 6px;
 }
+
+/* ---------- Delete: danger button and confirmation panel ---------- */
+
+/* Edit and Delete side by side in the detail heading. */
+.heading-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+/* A button that destroys something: red, so it is never mistaken for a
+   normal one. Same shape as .button; same red as .error-box. */
+.button-danger {
+  background: var(--danger-border);
+  border-color: var(--danger-border);
+  color: #fff;
+}
+
+.button-danger:hover:not(:disabled) {
+  background: var(--danger-text);
+  border-color: var(--danger-text);
+}
+
+/* "Delete Acme Traders?" under the heading: the .error-box colours with a
+   red border, so it stands out from the details below it. */
+.confirm-panel {
+  margin-bottom: 1.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+}
+
+.confirm-panel p {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere; /* a long vendor name wraps */
+}
+
+.confirm-panel-title {
+  font-weight: 600;
+}
+
+.confirm-panel-error {
+  font-weight: 500;
+}
+
+.confirm-panel-error::before {
+  content: '! ';
+  font-weight: 700;
+}
+
+.confirm-panel-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}

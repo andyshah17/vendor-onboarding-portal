@@ -6,15 +6,14 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6f | Delete vendor with confirmation | frontend-dev | | | Plan approved at Gate 1 on 2026-12-23: a React confirmation panel on the detail page; then go to the list, which shows "Vendor deleted."; a 404 on delete shows "This vendor was already deleted." on the list; deleteVendor in api.js handles the 204 with no body. Start after T6d is merged. |
-| T7 | README, screenshots, demo prep | Angad | | | Also commit docs/vendor-portal-discussion.md (Angad, 2026-12-22): update sections 1, 7, 10 or mark as a 22 Dec snapshot; check no spec wording is copied. Update frontend/README.md (it still lists the create and detail pages as placeholders, and has no /vendors/:id/edit). |
-| T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | |
+| T7 | README, screenshots, demo prep | Angad | | | Next after T6f. Also commit docs/vendor-portal-discussion.md (Angad, 2026-12-22): update sections 1, 7, 10 or mark as a 22 Dec snapshot; check no spec wording is copied. Update frontend/README.md (it still lists the create and detail pages as placeholders, and has no /vendors/:id/edit). |
+| T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | Angad, 2026-12-23: leave the bonus for tomorrow (2026-12-24). |
 
 ## In progress
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6 | React frontend | frontend-dev | | | Split into T6a-T6f. Plain JavaScript, plain CSS, Vite, react-router-dom. |
+| T6 | React frontend | frontend-dev | | | Split into T6a-T6f. Plain JavaScript, plain CSS, Vite, react-router-dom. Last part T6f in review; T6 is done once T6f is merged. |
 
 ## In QA
 
@@ -25,7 +24,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T6d | Edit vendor form | frontend-dev | `claude/T6d-edit-vendor` | | Angad split T6d on 2026-12-23 (edit = T6d, delete = T6f). Edit page at /vendors/:id/edit, reusing VendorForm with an `existing` prop; the edit document rules copy the backend's check_edit_files. Angad's GST note ("Saving will delete the GST certificate on file."). "Vendor updated." shows once. StatusBadge moved to components/. QA round 1 PASS, no defects, 2282/2282 tests on 3 runs. A follow-up commit sped up three slow developer tests (about 3 s to under 0.8 s), verified with 2 more full runs. Waiting for Angad's Gate 2. |
+| T6f | Delete vendor with confirmation | frontend-dev | `claude/T6f-delete-vendor` | | A React confirmation panel on the detail page (role=alertdialog, focus on Cancel, Escape closes). After the delete it goes to the list with replace, so Back skips the deleted vendor. "Vendor deleted." / "This vendor was already deleted." shown once on the list. api.js got a sendRequest/requestJson split for the 204. QA round 1 PASS, no defects: 2394/2394 tests on 3 runs, lint and build clean. Waiting for Angad's Gate 2. |
 
 ## Done
 
@@ -40,10 +39,17 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T6b | Create-vendor form at /vendors/new | frontend-dev | `claude/T6b-create-form` | 13 | QA round 1 FAIL (12 JS-vs-Python mismatches in script/style HTML stripping, rare Unicode case letters), fixed; tech lead added a clearer message for a 422 with no field messages, dropped blank messages, and a safe-integer vendor id check. QA round 2 PASS, 1792/1792 tests, lint and build clean. Merged 2026-12-23. |
 | T6c | Detail page with document view/download | frontend-dev | `claude/T6c-detail-page` | 15 | QA round 1 FAIL (2 low-severity bugs: dot-id path trick `/vendors/..`; long name without spaces not wrapping), fixed: only all-digit ids are sent to the server, names wrap. QA round 2 PASS, 1900/1900 tests, three runs, lint and build clean. "Vendor created." cleared after the first view; "!" kept before field errors. Merged 2026-12-23. |
 | T6e | Simplify the script/style matcher in frontend/src/validation.js | frontend-dev | `claude/T6e-simple-matcher` | 16 | Angad decided 2026-12-23. The matcher is one regex copied from the backend's pattern; validation.js went from 365 to 308 lines. Accepted differences from Python on crafted rare-Unicode input are recorded in CLAUDE.md and in known-difference test tables. QA round 1 PASS, 1891/1891 tests on two runs. PR 16 also fixed the user's name to Angad across the repo. Merged 2026-12-23. |
+| T6d | Edit vendor form | frontend-dev | `claude/T6d-edit-vendor` | 17 | Angad split T6d on 2026-12-23 (edit = T6d, delete = T6f). Edit page at /vendors/:id/edit, reusing VendorForm with an `existing` prop; the edit document rules copy the backend's check_edit_files. Angad's GST note ("Saving will delete the GST certificate on file."). "Vendor updated." shows once. StatusBadge moved to components/. QA round 1 PASS, no defects, 2282/2282 tests on 3 runs. A follow-up commit sped up three slow developer tests (about 3 s to under 0.8 s), verified with 2 more full runs. Merged 2026-12-23. |
 
 Non-task PRs: PR 14 "Code standards" (readable, plain code; no TypeScript), branch `claude/code-standards`, merged 2026-12-23.
 
 ## Standups
+
+### 2026-12-23 (night)
+
+- **Done since last standup:** PR 17 (T6d) merged. T6f (delete with confirmation) built; QA round 1 passed with no defects, 2394/2394 on 3 runs, lint and build clean. Angad: leave the bonus (T8) for 2026-12-24.
+- **Doing next:** Gate 2 and PR for T6f (last part of T6), then T7.
+- **Blocked:** nothing.
 
 ### 2026-12-23 (evening)
 

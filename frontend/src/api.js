@@ -177,6 +177,21 @@ export async function getVendor(id) {
   return body
 }
 
+/**
+ * Delete a vendor: DELETE /vendors/{id}.
+ * A soft delete on the server: the vendor leaves the list, its documents
+ * are kept. Resolves with nothing.
+ * Throws ApiError: 404 when the vendor is missing or already deleted
+ * (also for an id that is not all digits, with no request), otherwise
+ * the usual network or "server had a problem" message.
+ */
+export async function deleteVendor(id) {
+  checkVendorId(id)
+  // The server answers 204 "No Content": no body on purpose, so none is
+  // read (reading it as JSON would fail). sendRequest, not requestJson.
+  await sendRequest(`${API_BASE}/vendors/${id}`, { method: 'DELETE' })
+}
+
 // Used by every call with a vendor id in the URL (see getVendor for why).
 function checkVendorId(id) {
   if (!/^[0-9]+$/.test(id)) throw new ApiError('Vendor not found.', { status: 404 })
@@ -217,9 +232,23 @@ function getJson(url) {
   return requestJson(url)
 }
 
-// Shared by every call: fetch, then turn failures into ApiError.
-// `options` is passed to fetch as is (method, body); Accept is always set.
+// For every call that expects a body: send, then read the JSON. A 2xx
+// answer with no readable JSON (an empty body, a 204, an HTML page) is
+// a bad answer, since the page needs that body.
 async function requestJson(url, options = {}) {
+  const response = await sendRequest(url, options)
+  try {
+    return await response.json()
+  } catch {
+    throw new ApiError(BAD_ANSWER_ERROR, { status: response.status })
+  }
+}
+
+// Shared by every call: fetch, then turn failures into ApiError.
+// Returns the response of a 2xx answer without reading its body, so a
+// call with no body to read (deleteVendor) can use it as is.
+// `options` is passed to fetch as is (method, body); Accept is always set.
+async function sendRequest(url, options = {}) {
   let response
   try {
     response = await fetch(url, { ...options, headers: { Accept: 'application/json' } })
@@ -229,13 +258,7 @@ async function requestJson(url, options = {}) {
     throw new ApiError(NETWORK_ERROR)
   }
 
-  if (response.ok) {
-    try {
-      return await response.json()
-    } catch {
-      throw new ApiError(BAD_ANSWER_ERROR, { status: response.status })
-    }
-  }
+  if (response.ok) return response
 
   if (response.status === 422) {
     const body = await readJson(response)
