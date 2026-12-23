@@ -183,16 +183,20 @@ function VendorDetails({ vendor }) {
     inFlight.current = true
     setDeleting(true)
     setDeleteError('')
+    // Both ways to the list use replace: true, so the list takes the place
+    // of this vendor's history entry. Back then skips the deleted vendor
+    // (it would only show "Vendor not found") and goes where the admin
+    // was before opening it.
     try {
       // The id from the server, like the Edit link.
       await deleteVendor(String(vendor.id))
-      if (mounted.current) navigate('/vendors', { state: { deleted: true } })
+      if (mounted.current) navigate('/vendors', { replace: true, state: { deleted: true } })
     } catch (error) {
       if (!mounted.current) return
       if (error.status === 404) {
         // Someone else deleted it first: the result is the same, so go to
         // the list and say so, instead of an error the admin cannot fix.
-        navigate('/vendors', { state: { alreadyDeleted: true } })
+        navigate('/vendors', { replace: true, state: { alreadyDeleted: true } })
       } else {
         // Network or server problem: the panel stays open with the message,
         // so the admin can try again or cancel. Nothing was deleted.

@@ -43,6 +43,10 @@ export default function VendorListPage() {
   // because the URL only catches up after the user stops typing.
   const [searchText, setSearchText] = useState(urlSearch)
 
+  // "Vendor deleted." or "This vendor was already deleted." after a delete
+  // ('' for none). See "Vendor deleted." below for where it comes from.
+  const [deleteMessage, setDeleteMessage] = useState(() => deleteMessageFor(location.state))
+
   // The answer to the last finished request, tagged with which request it
   // was for. "Loading" is not stored: it simply means the newest answer is
   // for a different request than the one the URL asks for now.
@@ -149,30 +153,32 @@ export default function VendorListPage() {
     const madeByThisPage = location.search === ownNavigation.current
     // Used once: a later Back/Forward to the same address is the user's.
     ownNavigation.current = null
-    if (!madeByThisPage) setSearchText(urlSearch)
+    if (!madeByThisPage) {
+      setSearchText(urlSearch)
+      // The delete message belongs to the entry it arrived with. Back or
+      // Forward to another list entry keeps this same page on screen
+      // (same route), so without this the message would follow along.
+      setDeleteMessage('')
+    }
   }, [location.key, location.search, urlSearch])
 
   // ---- "Vendor deleted." after a delete ----
   //
   // The detail page sends { deleted: true } or { alreadyDeleted: true } as
   // router state. Same pattern as "Vendor created." on the detail page:
-  // copy the message into component state on the first render, so it stays
-  // on screen, then replace the history entry with one without the state,
-  // so Back/Forward or a refresh does not show it again.
+  // copy the message into component state on the first render (above), so
+  // it stays on screen, then replace the history entry with one without
+  // the state, so Back/Forward or a refresh does not show it again.
   const navigate = useNavigate()
-  const [deleteMessage] = useState(() => deleteMessageFor(location.state))
   useEffect(() => {
     if (!deleteMessageFor(location.state)) return
     // The replace keeps the address exactly (location.search as it is, so
     // page, search and filters stay; the fetch does not run again since
     // none of them changed), adds no history entry, and only drops the
     // state. It does give the entry a new location.key, which step 3's
-    // effect above would read as "the user went somewhere" and reset the
-    // search box. So we record it as this page's own navigation, like navigateTo
-    // does, and the box is left alone.
-    // (Alternative: leave it unmarked. The box would be set to the URL's
-    // search, which right after the first render is what it already shows,
-    // so nothing visible changes; but marking it says what really happened.)
+    // effect above would read as "the user went somewhere": it would reset
+    // the search box and hide the message we just copied. So we record it
+    // as this page's own navigation, like navigateTo does, and both stay.
     ownNavigation.current = location.search
     navigate(location.pathname + location.search, { replace: true, state: null })
   }, [location, navigate])

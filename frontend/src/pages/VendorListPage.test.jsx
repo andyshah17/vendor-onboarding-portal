@@ -487,6 +487,29 @@ describe('VendorListPage: "Vendor deleted." after a delete', () => {
     expect(screen.queryByText('Vendor deleted.')).toBeNull()
   })
 
+  it('hides the message after Back to another list entry', async () => {
+    const user = userEvent.setup()
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor({ name: 'Still here' })]))))
+    // The detail page replaces its own entry, so the entry before the
+    // list can be another list entry: the same page stays on screen.
+    render(
+      <MemoryRouter
+        initialEntries={['/vendors?category=IT', { pathname: '/vendors', state: { deleted: true } }]}
+        initialIndex={1}
+      >
+        <AppRoutes />
+        <LocationDisplay />
+        <BackButton />
+      </MemoryRouter>,
+    )
+    await screen.findByText('Still here')
+    expect(screen.getByText('Vendor deleted.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'test-back' }))
+    await waitFor(() => expect(currentUrl()).toBe('/vendors?category=IT'))
+    expect(screen.queryByText('Vendor deleted.')).toBeNull()
+  })
+
   it('shows no message on a normal visit', async () => {
     mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor({ name: 'Still here' })]))))
     renderAt('/vendors')

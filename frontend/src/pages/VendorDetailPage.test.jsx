@@ -368,11 +368,12 @@ describe('VendorDetailPage: Delete', () => {
     )
   }
 
-  function renderVendor() {
+  // `entries` is the history; the last one (the vendor) is the current page.
+  function renderVendor({ entries = ['/vendors/5'], onLocation } = {}) {
     return render(
-      <MemoryRouter initialEntries={['/vendors/5']}>
+      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
         <AppRoutes />
-        <LocationDisplay />
+        <LocationDisplay onLocation={onLocation} />
         <HistoryButtons />
       </MemoryRouter>,
     )
@@ -477,7 +478,7 @@ describe('VendorDetailPage: Delete', () => {
   it('a 204 goes to the list, which says "Vendor deleted." only once', async () => {
     const user = userEvent.setup()
     mockBackend(noContent)
-    renderVendor()
+    renderVendor({ entries: ['/vendors', '/vendors/5'] })
     const panel = await openPanel(user)
     await user.click(within(panel).getByRole('button', { name: 'Delete' }))
 
@@ -486,14 +487,47 @@ describe('VendorDetailPage: Delete', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/vendors null'))
     await screen.findByText('Other Vendor')
 
-    // Back to the (now deleted) vendor, then Forward to the list: the
-    // entry no longer carries the state, so no message this time.
+    // Back to the first list entry, then Forward to the list the delete
+    // opened: that entry no longer carries the state, so no message.
     await user.click(screen.getByRole('button', { name: 'test-back' }))
-    await screen.findByRole('heading', { name: 'Vendor not found' })
     await user.click(screen.getByRole('button', { name: 'test-forward' }))
     await screen.findByText('Other Vendor')
+    expect(screen.getByTestId('location')).toHaveTextContent('/vendors null')
     expect(screen.queryByText('Vendor deleted.')).toBeNull()
   })
+
+  // The delete replaces the vendor's history entry, so Back never shows
+  // the deleted vendor's "Vendor not found" page.
+  for (const [label, remove, message] of [
+    ['204', noContent, 'Vendor deleted.'],
+    ['404', () => jsonResponse({ error: 'Vendor not found.' }, 404), 'This vendor was already deleted.'],
+  ]) {
+    it(`after a ${label}, Back skips the deleted vendor's page`, async () => {
+      const user = userEvent.setup()
+      mockBackend(remove)
+      const seen = []
+      renderVendor({ entries: ['/vendors', '/vendors/5'], onLocation: (location) => seen.push(location.pathname) })
+      const panel = await openPanel(user)
+      await user.click(within(panel).getByRole('button', { name: 'Delete' }))
+      await screen.findByText(message)
+      const deletedAt = seen.length
+
+      // Back lands on the list entry from before /vendors/5 (the vendor's
+      // entry was replaced by the list, so there is nothing in between).
+      await user.click(screen.getByRole('button', { name: 'test-back' }))
+      await screen.findByText('Other Vendor')
+      expect(screen.getByTestId('location')).toHaveTextContent('/vendors null')
+      expect(screen.queryByText(message)).toBeNull()
+
+      // Forward is the list again, never the vendor.
+      await user.click(screen.getByRole('button', { name: 'test-forward' }))
+      await screen.findByText('Other Vendor')
+      expect(screen.getByTestId('location')).toHaveTextContent('/vendors null')
+
+      expect(seen.slice(deletedAt)).not.toContain('/vendors/5')
+      expect(screen.queryByRole('heading', { name: 'Vendor not found' })).toBeNull()
+    })
+  }
 
   it('a 404 goes to the list, which says "This vendor was already deleted."', async () => {
     const user = userEvent.setup()
