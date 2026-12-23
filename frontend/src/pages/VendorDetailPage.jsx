@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documentUrl, getVendor } from '../api'
+import StatusBadge from '../components/StatusBadge'
 import { formatDate } from '../format'
 
 // The three document types, in the order the table always shows them.
@@ -208,10 +209,4 @@ function DocumentLinks({ docId, label }) {
       </a>
     </span>
   )
-}
-
-// The coloured status label, with the same classes as the list page's badge.
-function StatusBadge({ status }) {
-  const text = typeof status === 'string' ? status : ''
-  return <span className={text ? `badge badge-${text.toLowerCase()}` : 'badge'}>{text}</span>
 }

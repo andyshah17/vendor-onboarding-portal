@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { listVendors } from '../api'
 import { CATEGORIES, STATUSES, pickChoice } from '../choices'
+import StatusBadge from '../components/StatusBadge'
 import { countVendors, formatDate } from '../format'
 
 // How long to wait after the last keystroke before searching. Short enough
@@ -369,13 +370,6 @@ function ListBody({ result, loading, hasFilters, onClearFilters, onPageChange, f
       )}
     </div>
   )
-}
-
-// The coloured status label. A missing status (null from a bad row) shows
-// as an empty grey badge rather than crashing the whole table.
-function StatusBadge({ status }) {
-  const text = typeof status === 'string' ? status : ''
-  return <span className={text ? `badge badge-${text.toLowerCase()}` : 'badge'}>{text}</span>
 }
 
 // Field messages from a 422 (e.g. "?page=abc"), or the single friendly
