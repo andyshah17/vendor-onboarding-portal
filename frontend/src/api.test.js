@@ -195,6 +195,28 @@ describe('createVendor', () => {
     expect(error.fieldErrors).toEqual(errors)
   })
 
+  it('a 422 with nothing to highlight says the form was rejected, not "check the highlighted values"', async () => {
+    const answers = [
+      jsonResponse({ errors: {} }, 422),
+      jsonResponse({ errors: { email: ['x'] } }, 422),
+      jsonResponse({ detail: 'nope' }, 422),
+      { ok: false, status: 422, json: () => Promise.reject(new SyntaxError('x')) },
+    ]
+    for (const answer of answers) {
+      mockFetch(() => Promise.resolve(answer))
+      const error = await createVendor(fields, {}).catch((e) => e)
+      expect(error.status).toBe(422)
+      expect(error.fieldErrors).toEqual({})
+      expect(error.message).toBe('The server rejected the form. Please try again.')
+    }
+  })
+
+  it('a 422 with at least one field message asks to check the highlighted values', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { email: 'Taken.' } }, 422)))
+    const error = await createVendor(fields, {}).catch((e) => e)
+    expect(error.message).toBe('Please check the highlighted values.')
+  })
+
   it('keeps only text messages from a 422 (a list or object would not display)', async () => {
     mockFetch(() => Promise.resolve(jsonResponse({ errors: { email: 'Taken.', name: ['x'], city: { a: 1 } } }, 422)))
     const error = await createVendor(fields, {}).catch((e) => e)

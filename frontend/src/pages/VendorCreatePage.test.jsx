@@ -300,7 +300,8 @@ describe('VendorCreatePage: sending', () => {
     renderForm()
     await fillValid(user)
     await user.click(saveButton())
-    expect(await screen.findByText('Please check the highlighted values.')).toBeInTheDocument()
+    expect(await screen.findByText('The server rejected the form. Please try again.')).toBeInTheDocument()
+    expect(screen.queryByText('Please check the highlighted values.')).toBeNull()
     expect(saveButton()).toBeEnabled()
   })
 

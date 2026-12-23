@@ -19,6 +19,10 @@ export const NETWORK_ERROR = 'Could not reach the server. Is the backend running
 // the pages can trust what they get and never crash on it.
 export const BAD_ANSWER_ERROR = 'The server sent an answer the page could not read. Please try again.'
 
+// The message of a 422: with field messages, and with none usable.
+export const FIELD_ERRORS_MESSAGE = 'Please check the highlighted values.'
+export const REJECTED_ERROR = 'The server rejected the form. Please try again.'
+
 /**
  * Error thrown by every API call.
  *   status      - HTTP status, or 0 when the server could not be reached
@@ -156,7 +160,12 @@ async function requestJson(url, options = {}) {
 
   if (response.status === 422) {
     const body = await readJson(response)
-    throw new ApiError('Please check the highlighted values.', { status: 422, fieldErrors: textErrors(body) })
+    const fieldErrors = textErrors(body)
+    // "Highlighted" only makes sense when there is a field to highlight. A
+    // 422 with no usable message (empty map, a malformed or non-JSON body)
+    // gets a plain message the admin can act on instead.
+    const message = Object.keys(fieldErrors).length > 0 ? FIELD_ERRORS_MESSAGE : REJECTED_ERROR
+    throw new ApiError(message, { status: 422, fieldErrors })
   }
 
   if (response.status === 404) {
