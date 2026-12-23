@@ -74,6 +74,24 @@ describe('sanitizing', () => {
     expect(stripHtml('<scr<b>ipt>alert(1)</script>')).not.toContain('<')
   })
 
+  // Python's IGNORECASE has its own idea of which letters are "the same".
+  // Expected values below were produced by running validation.py.
+  it.each([
+    ['<scrİpt>x</scrİpt>ab', 'ab'], // İ counts as i in both tags
+    ['<scrıpt>x</scrıpt>ab', 'ab'], // ı counts as i in the opening tag, and matches itself
+    ['<scrİpt>x</script>ab', 'ab'], // the closing tag may use a plain i
+    ['<scrıpt>x</script>ab', 'xab'], // but ı does not close with i
+    ['<ſtyle>x</ſtyle>ab', 'ab'], // the long s counts as s when opening
+    ['<style>x</ſtyle>ab', 'xab'], // ...but not as the closing partner of s
+    ['<script\u0345>x</script>ab', 'ab'], // U+0345 is not a word character in Python
+    ['<scriptж>x</script>ab', 'xab'], // ж is: "scriptж" is not a script tag
+    ['<script>x</script>y<style>z</style>ab', 'yab'],
+    ['<script>no end<b>ab</b>', 'no endab'],
+    ['<script>a<script>b</script>c</script>d', 'cd'], // the FIRST closing tag ends the block
+  ])('script/style like Python: %j -> %j', (raw, expected) => {
+    expect(stripHtml(raw)).toBe(expected)
+  })
+
   it('a script block spanning lines is removed with its contents', () => {
     expect(stripHtml('<script>\nalert(1)\n</script>Acme')).toBe('Acme')
   })
