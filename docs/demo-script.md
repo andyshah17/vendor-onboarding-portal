@@ -8,6 +8,7 @@ A walkthrough of the Vendor Onboarding Portal: what to click, in what order, and
 2. Have three small files ready (each under 2 MB): a PDF, a JPG or PNG, and a text file renamed to `fake.pdf` (to show the real type check).
 3. Have about 12 vendors in the list, so the list shows two pages. Add them through the app beforehand, with a mix of categories and statuses, and one name with an accent, such as "Café Supplies".
 4. Use made-up details. A deleted vendor's email, PAN and GST number stay taken, so keep a few spare ones, such as PAN `ZZZZZ9999Z` and email `demo@example.com`.
+5. For the Edit step, pick a vendor that has a GST number and all three documents (PAN card, GST certificate, cancelled cheque).
 
 ## 1. The problem (30 seconds)
 
@@ -39,7 +40,7 @@ Say: vendors used to send their details and documents by email, which is slow an
 
 1. Click **Edit**. The form is filled in, and each document shows what is on file.
 2. Change the PAN number and save: a new PAN card copy is now required. Change it back.
-3. Clear the GST number: an amber note says the GST certificate on file will be deleted. Say: that is the one edit that removes a file, along with replacing a document.
+3. Clear the GST number: an amber note says the GST certificate on file will be deleted. Say: that is the one edit that removes a file, along with replacing a document. **Type the GST number back in** (the note disappears), so the next save does not delete the certificate.
 4. Replace the cancelled cheque with a new file and save. "Vendor updated." appears.
 
 ## 6. Deleting (1 minute)

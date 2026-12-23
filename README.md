@@ -68,8 +68,10 @@ cd vendor-onboarding-portal
 > **Warning:** `schema.sql` drops both tables before creating them. Running it again erases all vendor data.
 
 ```powershell
-mysql -u root -p < backend\schema.sql
+cmd /c "mysql -u root -p < backend\schema.sql"
 ```
+
+(PowerShell has no `<` for feeding a file to a program, so `cmd /c` runs that one line in the classic Command Prompt.)
 
 This creates the `vendor_portal` database with the tables `vendors` and `documents`.
 
@@ -91,10 +93,11 @@ cd backend
 Copy-Item .env.example .env
 notepad .env                      # set DB_PASSWORD to the password above
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements-dev.txt
-python -m uvicorn app.main:app --reload
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m uvicorn app.main:app --reload
 ```
+
+Calling `.venv\Scripts\python` directly uses the project's own Python (the "virtual environment") without activating it, which PowerShell often blocks.
 
 The API runs at http://localhost:8000, with interactive docs at http://localhost:8000/docs. `.env` holds your password and is git-ignored: never commit it.
 
@@ -114,9 +117,11 @@ Open http://localhost:5173. The backend only accepts browser requests from this 
 
 ### 5. Run the tests
 
+In a third terminal (the other two are busy running the app):
+
 ```powershell
 cd backend
-python -m pytest -q               # about 1,300 tests; the MySQL ones are skipped if MySQL is unreachable
+.venv\Scripts\python -m pytest -q   # about 1,300 tests; the MySQL ones are skipped if MySQL is unreachable
 
 cd ..\frontend
 npm test                          # about 2,400 tests; no backend needed (fetch is faked)
