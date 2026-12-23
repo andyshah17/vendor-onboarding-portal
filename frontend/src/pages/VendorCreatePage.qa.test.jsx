@@ -55,9 +55,15 @@ const TEXT = {
   Pincode: '411001',
 }
 
+// Fills the form with valid values. The text goes in with fireEvent.change
+// (one change per field), not user.type (one event per letter): none of
+// the tests using this helper is about typing, and letter-by-letter
+// typing made them take 2-3 s each, close to Vitest's 5 s limit when the
+// whole suite runs in parallel (changed in T6d QA). Tests about typing
+// still use user.type themselves.
 async function fillValid(user, { gst = '', pan = pdf() } = {}) {
-  for (const [label, value] of Object.entries(TEXT)) await user.type(field(label), value)
-  if (gst) await user.type(field('GST number'), gst)
+  for (const [label, value] of Object.entries(TEXT)) fireEvent.change(field(label), { target: { value } })
+  if (gst) fireEvent.change(field('GST number'), { target: { value: gst } })
   await user.selectOptions(field('Category'), 'Logistics')
   if (pan) await user.upload(field('PAN card copy'), pan)
 }
@@ -649,5 +655,44 @@ describe('QA round 2: blank 422 messages and the safe-integer id gate', () => {
     await fillValid(user)
     await user.click(saveButton())
     await waitFor(() => expect(where()).toBe('/vendors/9007199254740991'))
+  })
+})
+
+describe('QA T6d regression: create is unchanged by the edit rules', () => {
+  it('no "On file" lines, no "Leave empty" hint, no GST note, PAN card starred', async () => {
+    mockApi(() => Promise.resolve(jsonResponse(vendor({ id: 9 }), 201)))
+    renderForm()
+    expect(screen.queryByText(/^On file:/)).toBeNull()
+    expect(screen.queryByText('Leave empty to keep the current file.')).toBeNull()
+    expect(screen.queryByText('Saving will delete the GST certificate on file.')).toBeNull()
+    expect(screen.getByText(/^PAN card copy/, { selector: 'label' })).toHaveTextContent('PAN card copy *')
+    expect(field('PAN card copy')).toHaveAccessibleDescription(DOCS_HINT)
+    // Typing a GST number and clearing it again never shows the edit note.
+    fireEvent.change(field('GST number'), { target: { value: '27ABCDE1234F1Z5' } })
+    fireEvent.change(field('GST number'), { target: { value: '' } })
+    expect(screen.queryByText('Saving will delete the GST certificate on file.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+
+  it('PAN card is still required on create, with the create message (not the edit one)', async () => {
+    const fetchMock = mockApi(() => Promise.resolve(jsonResponse(vendor({ id: 9 }), 201)))
+    const user = userEvent.setup()
+    renderForm()
+    await fillValid(user, { pan: null })
+    await user.click(saveButton())
+    expect(posts(fetchMock)).toHaveLength(0)
+    expect(field('PAN card copy')).toHaveFocus()
+    expect(field('PAN card copy')).toHaveAccessibleDescription(`${DOCS_HINT} PAN card copy is required.`)
+    expect(screen.queryByText('Upload the PAN card copy for the new PAN number.')).toBeNull()
+  })
+
+  it('a changed PAN, then leaving the field, does not add a PAN card message on create', async () => {
+    mockApi(() => Promise.resolve(jsonResponse(vendor({ id: 9 }), 201)))
+    const user = userEvent.setup()
+    renderForm()
+    await user.upload(field('PAN card copy'), pdf())
+    await user.type(field('PAN number'), 'ZZZZZ9999Z')
+    await user.tab()
+    expect(field('PAN card copy')).not.toHaveAttribute('aria-invalid')
   })
 })
