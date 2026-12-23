@@ -13,6 +13,15 @@ I am an intern doing this to learn. Speed matters less than me understanding and
 - **Git:** work on a branch, small regular commits (the spec grades "clean, regular commits"), open a PR. **Never merge**; I merge myself. Never push to `main`.
 - If a rule below conflicts with what I say in chat, ask me which one wins.
 
+## Code standards (decided 2026-12-23)
+
+I must be able to open any file at any time, understand it and change it myself.
+
+- **Languages:** only Python, plain JavaScript (with JSX), SQL, plain CSS and HTML. No TypeScript, and no other language, dialect or code generator (Sass, CSS-in-JS, an ORM, etc.) without my yes.
+- **Industry practice:** clear names, small functions with one job each, one purpose per file, comments that explain *why* in plain words, lint clean, tests for every behaviour, no dead code.
+- **Plain over clever.** If a simple version works, use it. If something has to be complex, comment it in plain words and flag it in the report so the tech lead can tell me.
+- **Tests are readable too.** Each test's name says what it checks, and large generated data tables need a comment saying where they came from.
+
 ## Agent team (main session = tech lead)
 
 The main session is the tech lead. The role agents live in `.claude/agents/`: `scrum-master`, `backend-dev`, `frontend-dev`, `qa-tester`. Design: `docs/superpowers/specs/2026-12-22-agent-team-design.md`.
