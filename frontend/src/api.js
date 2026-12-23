@@ -121,9 +121,11 @@ export async function createVendor(data, files = {}) {
 
 // After a create, the page goes to /vendors/{id}, so the id must be a
 // real one: a whole number of 1 or more ("12" as text, 0 or 1.5 refused).
+// "Safe" integer: small enough for JavaScript to hold exactly (up to
+// 2^53 - 1); 1e300 counts as whole but would not print as the real id.
 function isVendorBody(body) {
   return (
-    body !== null && typeof body === 'object' && !Array.isArray(body) && Number.isInteger(body.id) && body.id >= 1
+    body !== null && typeof body === 'object' && !Array.isArray(body) && Number.isSafeInteger(body.id) && body.id >= 1
   )
 }
 

@@ -210,8 +210,15 @@ describe('createVendor', () => {
     expect(error.message).toMatch(/error 500/)
   })
 
+  it('accepts the largest safe whole-number id', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ id: Number.MAX_SAFE_INTEGER }, 201)))
+    expect((await createVendor(fields, {})).id).toBe(Number.MAX_SAFE_INTEGER)
+  })
+
+  // 1e300 and 2**53 are "whole numbers" to Number.isInteger, but too big
+  // to be counted exactly, so the URL /vendors/{id} could point elsewhere.
   it('rejects a 201 body without a positive whole-number id', async () => {
-    for (const body of [null, [], 'text', {}, { id: '12' }, { id: 0 }, { id: 1.5 }, { id: -3 }]) {
+    for (const body of [null, [], 'text', {}, { id: '12' }, { id: 0 }, { id: 1.5 }, { id: -3 }, { id: 1e300 }, { id: 2 ** 53 }]) {
       mockFetch(() => Promise.resolve(jsonResponse(body, 201)))
       const error = await createVendor(fields, {}).catch((e) => e)
       expect(error).toBeInstanceOf(ApiError)
