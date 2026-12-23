@@ -20,8 +20,14 @@ const BASE = {
   category: 'IT', address: '1 Road', city: 'Pune', pincode: '411001', status: 'Active',
 }
 
-// Generated from Python; do not edit by hand.
-const PYTHON_ROWS = 
+// How PYTHON_ROWS was made: generated on 2026-12-23 (T6b QA) by a one-off
+// QA script, not kept in the repo. It called validate_vendor() from
+// backend/app/validation.py with Python 3.14.0 for every input and printed
+// the rows as JSON. Do not edit rows by hand; to check or add one, run
+// validate_vendor() on {**BASE, field: value} in Python and copy the result.
+// Change on 2026-12-23 (T6e QA): the 20 rows the browser now handles
+// differently on purpose were moved to KNOWN_DIFFERENCES further down.
+const PYTHON_ROWS =
 [
   ["name", "\u00a0Acme Ltd\u00a0", "Acme Ltd", {}],
   ["email", "\u00a0a@b.co\u00a0", "a@b.co", {}],
@@ -700,19 +706,11 @@ const PYTHON_ROWS =
   ["name", "<ScRiPt src=x>y</sCrIpT>Acme", "Acme", {}],
   ["name", "<script>a</style>Acme", "aAcme", {}],
   ["name", "<style>p{}</style>Acme", "Acme", {}],
-  ["name", "<\u017fcript>x</\u017fcript>Acme", "Acme", {}],
-  ["name", "<scr\u0130pt>x</scr\u0130pt>Acme", "Acme", {}],
-  ["name", "<scr\u0131pt>x</scr\u0131pt>Acme", "Acme", {}],
   ["name", "<script\u212a>x</script\u212a>Acme", "xAcme", {}],
   ["name", "<script\u0436>x</script\u0436>Acme", "xAcme", {}],
   ["name", "<script1>x</script1>Acme", "xAcme", {}],
   ["name", "<script_>x</script_>Acme", "xAcme", {}],
   ["name", "<script\u0301>x</script>Acme", "Acme", {}],
-  ["name", "<script\u0660>x</script>Acme", "xAcme", {}],
-  ["name", "<script\u00b2>x</script>Acme", "xAcme", {}],
-  ["name", "<script\u2160>x</script>Acme", "xAcme", {}],
-  ["name", "<script\u3007>x</script>Acme", "xAcme", {}],
-  ["name", "<script\u02b0>x</script>Acme", "xAcme", {}],
   ["name", "<script-x>y</script-x>Acme", "yAcme", {}],
   ["name", "<script>x", "__absent__", {"name": "Vendor name must be at least 3 characters."}],
   ["name", "<script>x</script>", "__absent__", {"name": "Vendor name is required."}],
@@ -730,16 +728,8 @@ const PYTHON_ROWS =
   ["name", "<script/>Acme</script>Z", "__absent__", {"name": "Vendor name must be at least 3 characters."}],
   ["name", "<script >x</script>Acme", "Acme", {}],
   ["name", "<script\t>x</script\t>Acme", "Acme", {}],
-  ["name", "<script\u001c>x</script\u001c>Acme", "Acme", {}],
-  ["name", "<script>x</script\u001c>Acme", "Acme", {}],
-  ["name", "<script>x</script\u0085>Acme", "Acme", {}],
-  ["name", "<script>x</script\ufeff>Acme", "xAcme", {}],
   ["name", "<script>x</script\u200b>Acme", "xAcme", {}],
-  ["name", "<scr\u0130pt>x</script>Acme", "Acme", {}],
-  ["name", "<SCR\u0130PT>x</SCR\u0130PT>Acme", "Acme", {}],
-  ["name", "<sCr\u0130pT>x</sCr\u0130pT>Acme", "Acme", {}],
   ["name", "<STYLE>x</STYLE>Acme", "Acme", {}],
-  ["name", "<\u017ftyle>x</\u017ftyle>Acme", "Acme", {}],
   ["phone", "+91+919876543210", "__absent__", {"phone": "Enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9."}],
   ["phone", "+91 +91 9876543210", "__absent__", {"phone": "Enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9."}],
   ["phone", "+ 919876543210", "9876543210", {}],
@@ -810,23 +800,50 @@ const PYTHON_ROWS =
   ["pincode", "+411001", "__absent__", {"pincode": "Pincode must be 6 digits and cannot start with 0."}],
   ["pincode", "411.01", "__absent__", {"pincode": "Pincode must be 6 digits and cannot start with 0."}],
   ["pincode", "-41100", "__absent__", {"pincode": "Pincode must be 6 digits and cannot start with 0."}],
-  ["name", "<scr\u0130pt>x</scr\u0130pt>ab", "__absent__", {"name": "Vendor name must be at least 3 characters."}],
-  ["name", "<scr\u0131pt>x</scr\u0131pt>ab", "__absent__", {"name": "Vendor name must be at least 3 characters."}],
   ["name", "<style>x</\u017ftyle>ab", "xab", {}],
-  ["name", "<script\u0345>x</script>ab", "__absent__", {"name": "Vendor name must be at least 3 characters."}],
-  ["name", "<scr\u0130pt>xyz</script>ab", "__absent__", {"name": "Vendor name must be at least 3 characters."}],
-  ["name", "<SCR\u0130PT>alert(1)</SCR\u0130PT>Acme", "Acme", {}]
+  ["name", "<script\u0345>x</script>ab", "__absent__", {"name": "Vendor name must be at least 3 characters."}]
 ]
-// Rows where Python's re.IGNORECASE folds differently from JavaScript's
-// /iu: Python treats "scrİpt"/"scrıpt" as "script" (drops the contents),
-// and does NOT treat "</ſtyle>" as closing "<style>". Kept apart so the
-// report names them clearly; they are part of PYTHON_ROWS too.
-const KNOWN_HTML_EDGE = new Set([
-  '<scr\u0130pt>x</scr\u0130pt>ab', '<scr\u0131pt>x</scr\u0131pt>ab', '<style>x</\u017ftyle>ab',
-  '<script\u0345>x</script>ab', '<scr\u0130pt>xyz</script>ab', '<SCR\u0130PT>alert(1)</SCR\u0130PT>Acme',
-  '<scr\u0130pt>x</scr\u0130pt>Acme', '<scr\u0131pt>x</scr\u0131pt>Acme', '<style>x</\u017ftyle>Acme',
-  '<scr\u0130pt>x</script>Acme', '<SCR\u0130PT>x</SCR\u0130PT>Acme', '<sCr\u0130pT>x</sCr\u0130pT>Acme',
-])
+// Known differences from Python (accepted by Dhruv 2026-12-23).
+//
+// The browser's script/style matcher is now a plain copy of Python's
+// pattern, and JavaScript reads three parts of it differently:
+//   * case: Python also counts İ and ı as "i" and ſ as "s"; JavaScript does not.
+//   * \b after the tag name: Python sees a non-English letter or digit there
+//     as part of the name; JavaScript sees the end of the name.
+//   * \s before the closing ">": Python counts \x1c-\x1f and \x85 as spaces,
+//     JavaScript counts \ufeff instead.
+// The server is the final check. These rows pin down what the browser gives
+// today, so a later change to the matcher is noticed.
+// Each row: [name typed, what Python gives, the clean name the browser gives].
+// The Python column is for the reader only; it was produced by
+// validate_vendor() in Python 3.14.0 on 2026-12-23.
+const TOO_SHORT = 'error: Vendor name must be at least 3 characters.'
+const KNOWN_DIFFERENCES = [
+  // Turkish İ / dotless ı / long ſ in the tag name: Python removes the block, the browser keeps "x".
+  ['<scr\u0130pt>x</scr\u0130pt>Acme', 'Acme', 'xAcme'],
+  ['<scr\u0131pt>x</scr\u0131pt>Acme', 'Acme', 'xAcme'],
+  ['<scr\u0130pt>x</script>Acme', 'Acme', 'xAcme'],
+  ['<SCR\u0130PT>x</SCR\u0130PT>Acme', 'Acme', 'xAcme'],
+  ['<sCr\u0130pT>x</sCr\u0130pT>Acme', 'Acme', 'xAcme'],
+  ['<SCR\u0130PT>alert(1)</SCR\u0130PT>Acme', 'Acme', 'alert(1)Acme'],
+  ['<\u017fcript>x</\u017fcript>Acme', 'Acme', 'xAcme'],
+  ['<\u017ftyle>x</\u017ftyle>Acme', 'Acme', 'xAcme'],
+  ['<scr\u0130pt>x</scr\u0130pt>ab', TOO_SHORT, 'xab'],
+  ['<scr\u0131pt>x</scr\u0131pt>ab', TOO_SHORT, 'xab'],
+  ['<scr\u0130pt>xyz</script>ab', TOO_SHORT, 'xyzab'],
+  // A non-English digit or number-like character right after "script":
+  // Python keeps "x" (no script tag), the browser removes the block.
+  ['<script\u0660>x</script>Acme', 'xAcme', 'Acme'], // Arabic-Indic digit zero
+  ['<script\u00b2>x</script>Acme', 'xAcme', 'Acme'], // superscript two
+  ['<script\u2160>x</script>Acme', 'xAcme', 'Acme'], // Roman numeral one
+  ['<script\u3007>x</script>Acme', 'xAcme', 'Acme'], // ideographic zero
+  ['<script\u02b0>x</script>Acme', 'xAcme', 'Acme'], // modifier letter small h
+  // Rare spaces before the closing ">".
+  ['<script\u001c>x</script\u001c>Acme', 'Acme', 'xAcme'],
+  ['<script>x</script\u001c>Acme', 'Acme', 'xAcme'],
+  ['<script>x</script\u0085>Acme', 'Acme', 'xAcme'],
+  ['<script>x</script\ufeff>Acme', 'xAcme', 'Acme'],
+]
 
 function label(value) {
   const shown = JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
@@ -834,21 +851,21 @@ function label(value) {
 }
 
 describe('validation.js matches validation.py (differential, Python results hard-coded)', () => {
-  const ordinary = PYTHON_ROWS.filter(([, value]) => !KNOWN_HTML_EDGE.has(value))
-  const edge = PYTHON_ROWS.filter(([, value]) => KNOWN_HTML_EDGE.has(value))
-
-  it.each(ordinary.map((row) => [row[0], label(row[1]), row]))('%s = %s', (_field, _shown, [field, value, pyClean, pyErrors]) => {
+  it.each(PYTHON_ROWS.map((row) => [row[0], label(row[1]), row]))('%s = %s', (_field, _shown, [field, value, pyClean, pyErrors]) => {
     const { clean, errors } = validateVendor({ ...BASE, [field]: value })
     expect(errors).toEqual(pyErrors)
     expect(field in clean ? clean[field] : '__absent__').toEqual(pyClean)
   })
+})
 
-  it.each(edge.map((row) => [row[0], label(row[1]), row]))(
-    'HTML case-fold edge: %s = %s',
-    (_field, _shown, [field, value, pyClean, pyErrors]) => {
-      const { clean, errors } = validateVendor({ ...BASE, [field]: value })
-      expect(errors).toEqual(pyErrors)
-      expect(field in clean ? clean[field] : '__absent__').toEqual(pyClean)
+describe('known differences from Python (accepted by Dhruv 2026-12-23)', () => {
+  it.each(KNOWN_DIFFERENCES.map((row) => [label(row[0]), row]))(
+    'name = %s: the browser keeps its own answer',
+    (_shown, [value, python, browser]) => {
+      const { clean, errors } = validateVendor({ ...BASE, name: value })
+      expect(errors).toEqual({})
+      expect(clean.name).toBe(browser)
+      expect(browser).not.toBe(python) // still a real difference, or the row belongs in PYTHON_ROWS
     },
   )
 })
