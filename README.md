@@ -73,6 +73,8 @@ cmd /c "mysql -u root -p < backend\schema.sql"
 
 (PowerShell has no `<` for feeding a file to a program, so `cmd /c` runs that one line in the classic Command Prompt.)
 
+If `mysql` is not recognised, it is not on your PATH. Either use its full path, for example `"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"`, or open **MySQL 8.0 Command Line Client** from the Start menu and run `SOURCE C:/path/to/vendor-onboarding-portal/backend/schema.sql;` (forward slashes).
+
 This creates the `vendor_portal` database with the tables `vendors` and `documents`.
 
 Then, in the MySQL command line client (as root), create a login for the app and a database for the tests. Pick your own password:
