@@ -54,7 +54,7 @@ Vendor Onboarding Portal, an internship assignment. An admin registers vendors, 
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c) and edit (T6d) pages done; no UI library, no TypeScript (decided 2026-12-22) |
+| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c), edit (T6d) and delete (T6f) done; no UI library, no TypeScript (decided 2026-12-22) |
 | Backend | Python, **FastAPI** | approved by my mentor; keep core logic framework-neutral |
 | Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
 
@@ -198,8 +198,9 @@ No open questions right now. If a new one comes up, list it here instead of deci
 Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema, agent team (PR 7), file handling `app/files.py` (PR 8). Local database has the unique GST key (checked 2026-12-22).
 Backend complete: create (PR 9), list/detail/document view and download (PR 10), edit and soft delete (T5 PR). All six endpoints are in the Postman collection and `backend/README.md`.
 **MySQL setup:** the app logs in as `vendor_app` (rows only on `vendor_portal`, full rights on `vendor_portal_test`). Settings live in the git-ignored `backend/.env`; agents point `VENDOR_PORTAL_ENV_FILE` at it and never print it. Database tests run only against `vendor_portal_test` and are skipped if MySQL is unreachable.
-Frontend: split into T6a-T6f. T6a (setup + vendor list) merged (PR 12), T6b (create form) merged (PR 13), T6c (detail page) merged (PR 15), T6e (simpler script/style matcher) merged (PR 16). T6d (edit form) in the T6d PR. Next: T6f delete with a React confirmation panel (plan approved 2026-12-23).
+Frontend: split into T6a-T6f. T6a (setup + vendor list) merged (PR 12), T6b (create form) merged (PR 13), T6c (detail page) merged (PR 15), T6e (simpler script/style matcher) merged (PR 16). T6d (edit form) merged (PR 17). T6f (delete with a React confirmation panel) in the T6f PR: once merged, every required feature is built.
+Delete (decided 2026-12-23): after a delete the app goes to the plain list with `replace`, so Back skips the deleted vendor; the list's search and filters are not kept (Back restores them).
 Edit page: `validateEditFiles` in `validation.js` copies `check_edit_files` in `vendors.py`; keep them in sync like the create rules. Clearing the GST number shows the note "Saving will delete the GST certificate on file." (decided 2026-12-23).
 Detail page: only all-digit ids are sent to the server; anything else shows "Vendor not found" without a request. "Vendor created." shows once and is cleared from the history entry (decided 2026-12-23).
 `frontend/src/validation.js` is a hand-made copy of `validation.py`: if a rule or message changes in one, change the other and its tests. One accepted exception (decided 2026-12-23, T6e): the `<script>`/`<style>` matcher uses JavaScript's own case and space rules, so crafted input with rare Unicode (İ ı ſ, non-English letters or digits right after the tag name, rare spaces before `>`) can be cleaned differently in the browser; the server stays the final check.
-Not started: README sections, screenshots, the discussion doc and demo prep (T7). See `docs/board.md`.
+Next: T7 (README sections incl. `frontend/README.md`, screenshots, the discussion doc, demo prep). Bonus (T8) on 2026-12-24. See `docs/board.md`.
