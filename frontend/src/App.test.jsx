@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { AppRoutes } from './App'
-import { jsonResponse, listPage, mockFetch } from './test/fetchMock'
+import { jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
 function renderAt(url) {
   return render(
@@ -25,21 +25,25 @@ describe('routes', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
   })
 
-  it('/vendors/:id shows the T6c placeholder with the id', () => {
-    renderAt('/vendors/42')
-    expect(screen.getByRole('heading', { name: 'Vendor 42' })).toBeInTheDocument()
-    expect(screen.getByText('Coming in T6c.')).toBeInTheDocument()
+  it('/vendors/:id shows the detail page for that vendor', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(vendor({ id: 5, name: 'Acme Traders', documents: [] }))))
+    renderAt('/vendors/5')
+    expect(await screen.findByRole('heading', { name: /Acme Traders/ })).toBeInTheDocument()
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/vendors/5')
   })
 
-  it('/vendors/:id says "Vendor created." only when the create page sent it there', () => {
+  it('/vendors/:id says "Vendor created." only when the create page sent it there', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(vendor({ id: 7, documents: [] }))))
     const { unmount } = render(
       <MemoryRouter initialEntries={[{ pathname: '/vendors/7', state: { created: true } }]}>
         <AppRoutes />
       </MemoryRouter>,
     )
     expect(screen.getByRole('status')).toHaveTextContent('Vendor created.')
+    await screen.findByRole('heading', { name: /Vendor 7/ })
     unmount()
     renderAt('/vendors/7')
+    await screen.findByRole('heading', { name: /Vendor 7/ })
     expect(screen.queryByText('Vendor created.')).toBeNull()
   })
 

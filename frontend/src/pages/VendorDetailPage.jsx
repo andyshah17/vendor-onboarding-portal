@@ -1,0 +1,217 @@
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { documentUrl, getVendor } from '../api'
+import { formatDate } from '../format'
+
+// The three document types, in the order the table always shows them.
+// Same types as the doc_type values in backend/schema.sql.
+const DOCUMENT_TYPES = [
+  { type: 'PAN_CARD', label: 'PAN card' },
+  { type: 'GST_CERTIFICATE', label: 'GST certificate' },
+  { type: 'CANCELLED_CHEQUE', label: 'Cancelled cheque' },
+]
+
+/**
+ * One vendor's page at /vendors/:id: its details and its documents.
+ */
+export default function VendorDetailPage() {
+  // useParams reads the parts of the address named in the route: for the
+  // route "/vendors/:id" and the address /vendors/12, id is "12" (text).
+  // We pass it on as it is; the backend decides whether it is a valid id.
+  const { id } = useParams()
+
+  // `key` makes React start a fresh VendorDetail whenever the id changes
+  // (for example Back from /vendors/2 to /vendors/1): nothing from the old
+  // vendor, not its data, error or "Vendor created." message, carries over.
+  return <VendorDetail key={id} id={id} />
+}
+
+function VendorDetail({ id }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // "Vendor created." comes from the create page as router state: a value
+  // stored with this history entry, not in the URL. We copy it into
+  // component state once, on the first render (a function given to
+  // useState runs only then), so the message stays on screen until the
+  // admin leaves the page...
+  const [justCreated] = useState(() => Boolean(location.state?.created))
+
+  // ...and then remove it from the history entry. navigate with
+  // replace: true swaps the current entry for one without the state,
+  // instead of adding a new one, so a refresh or coming back with
+  // Back/Forward does not announce "Vendor created." a second time.
+  useEffect(() => {
+    if (location.state?.created) {
+      navigate(location.pathname + location.search, { replace: true, state: null })
+    }
+  }, [location, navigate])
+
+  // The vendor once loaded, or the error that stopped it.
+  const [vendor, setVendor] = useState(null)
+  const [error, setError] = useState(null)
+  // Bumped by "Try again": a new value makes the effect below run again.
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    // Same idea as the list page: if the admin leaves before the answer
+    // comes, the cleanup sets `ignore`, and the late answer is dropped.
+    let ignore = false
+    getVendor(id)
+      .then((data) => {
+        if (!ignore) setVendor(data)
+      })
+      .catch((err) => {
+        if (!ignore) setError(err)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [id, attempt])
+
+  function tryAgain() {
+    setError(null)
+    setAttempt((count) => count + 1)
+  }
+
+  return (
+    <section className="detail-page">
+      <Link to="/vendors" className="back-link">
+        Back to vendors
+      </Link>
+
+      {justCreated && (
+        <p className="success-message" role="status">
+          Vendor created.
+        </p>
+      )}
+
+      <DetailBody vendor={vendor} error={error} onTryAgain={tryAgain} />
+    </section>
+  )
+}
+
+// Loading, not found, another error, or the vendor itself.
+function DetailBody({ vendor, error, onTryAgain }) {
+  if (error && error.status === 404) {
+    return (
+      <div className="placeholder">
+        <h1>Vendor not found</h1>
+        <p>This vendor does not exist or was deleted.</p>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="error-box" role="alert">
+        <p>{error.message}</p>
+        <button type="button" className="button" onClick={onTryAgain}>
+          Try again
+        </button>
+      </div>
+    )
+  }
+
+  // No role="status" here, unlike the list page: the page keeps one
+  // status message, "Vendor created.", so a screen reader announces it
+  // and tests can find it as the only one.
+  if (!vendor) {
+    return <p className="status-message">Loading…</p>
+  }
+
+  return (
+    <>
+      <h1 className="detail-title">
+        {vendor.name} <StatusBadge status={vendor.status} />
+      </h1>
+
+      {/* A description list: each <dt> (the label) is followed by its <dd> (the value). */}
+      <dl className="detail-list">
+        <dt>Email</dt>
+        <dd>{vendor.email}</dd>
+        <dt>Phone</dt>
+        <dd>{vendor.phone}</dd>
+        <dt>PAN number</dt>
+        <dd>{vendor.pan_number}</dd>
+        <dt>GST number</dt>
+        <dd>{vendor.gst_number || '—'}</dd>
+        <dt>Category</dt>
+        <dd>{vendor.category}</dd>
+        <dt>Address</dt>
+        <dd>{vendor.address}</dd>
+        <dt>City</dt>
+        <dd>{vendor.city}</dd>
+        <dt>Pincode</dt>
+        <dd>{vendor.pincode}</dd>
+        <dt>Created</dt>
+        <dd>{formatDate(vendor.created_at)}</dd>
+        <dt>Last updated</dt>
+        <dd>{formatDate(vendor.updated_at)}</dd>
+      </dl>
+
+      <h2>Documents</h2>
+      <DocumentsTable documents={vendor.documents} />
+    </>
+  )
+}
+
+// One row per document type, in a fixed order. A type the server sends
+// that is not in DOCUMENT_TYPES is never looked up, so it is not shown.
+function DocumentsTable({ documents }) {
+  return (
+    <div className="table-scroll">
+      <table className="vendor-table">
+        <thead>
+          <tr>
+            <th scope="col">Document</th>
+            <th scope="col">Uploaded</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {DOCUMENT_TYPES.map(({ type, label }) => {
+            const doc = documents.find((item) => item.doc_type === type)
+            return (
+              <tr key={type}>
+                <td>{label}</td>
+                <td>{doc ? formatDate(doc.uploaded_at) : 'Not uploaded'}</td>
+                <td>{doc && <DocumentLinks docId={doc.id} label={label} />}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// Plain <a> links straight to the backend, not React Router's <Link>
+// (which only moves between pages of this app) and not a fetch: the
+// browser itself opens or saves the file. The server decides which with
+// its Content-Disposition header ("inline" to view, "attachment" with
+// ?download=1 to save).
+// The aria-labels name the document, so a screen reader hears
+// "View PAN card" rather than three identical "View" links.
+function DocumentLinks({ docId, label }) {
+  return (
+    <span className="document-actions">
+      {/* target="_blank" opens a new tab, so the admin keeps this page.
+          rel="noopener noreferrer" stops the new tab from reaching back
+          into this one (window.opener) and from being told which page
+          sent it there. */}
+      <a href={documentUrl(docId)} target="_blank" rel="noopener noreferrer" aria-label={`View ${label}`}>
+        View
+      </a>
+      <a href={documentUrl(docId, { download: true })} aria-label={`Download ${label}`}>
+        Download
+      </a>
+    </span>
+  )
+}
+
+// The coloured status label, with the same classes as the list page's badge.
+function StatusBadge({ status }) {
+  const text = typeof status === 'string' ? status : ''
+  return <span className={text ? `badge badge-${text.toLowerCase()}` : 'badge'}>{text}</span>
+}
