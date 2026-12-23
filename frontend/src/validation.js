@@ -53,73 +53,16 @@ const PINCODE_RE = /^[1-9][0-9]{5}$/
 const EMAIL_RE =
   /^[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/
 
-// HTML: <script>/<style> blocks go with their contents; any other tag goes,
-// the text around it stays.
-//
-// The Python pattern is  <(script|style)\b[^>]*>.*?</\1\s*>  with
-// IGNORECASE. Copying it with JavaScript's "i" flag is NOT the same,
-// because the two languages disagree on which letters are "the same
-// letter in another case". Python's rules were measured by trying every
-// Unicode character against Python 3.14 (Unicode 16):
-//
-//   * Opening tag: each letter matches its capital and small form, plus:
-//       s also matches the long s "ſ" (U+017F),
-//       i also matches the Turkish "İ" (U+0130) and dotless "ı" (U+0131).
-//   * Closing tag (\1, "the same name again"): Python lower-cases each
-//     character and compares. "İ" lower-cases to "i", so İ, I and i all
-//     close each other; "ı" and "ſ" only close themselves. So
-//     "<style>x</ſtyle>" is NOT a block in Python, but "<ſtyle>x</ſtyle>" is.
-//   * \b after the name: the next character must not be a "word
-//     character". Python's word characters are exactly letters, numbers
-//     and "_", which [\p{L}\p{N}_] says in JavaScript. (Node may know a
-//     few newer Unicode letters than Python 3.14; those cannot be typed
-//     in practice and are ignored.)
-//
-// So the regexes below spell each letter out and use NO "i" flag: with
-// "i", JavaScript would accept other letters (e.g. it treats U+0345 as
-// the Greek letter iota, a word character). The "u" flag is only there
-// so that \p{...} works.
-const OPEN_LETTER = { s: '[sSſ]', c: '[cC]', r: '[rR]', i: '[iIİı]', p: '[pP]', t: '[tT]', y: '[yY]', l: '[lL]', e: '[eE]' }
-const spell = (word) => [...word].map((letter) => OPEN_LETTER[letter]).join('')
-const OPEN_TAG_RE = new RegExp(`<(${spell('script')}|${spell('style')})(?![\\p{L}\\p{N}_])[^>]*>`, 'gu')
-
-// The characters Python accepts in the closing tag for one character of
-// the opening tag's name (see "Closing tag" above).
-function closingLetter(ch) {
-  if ('iIİ'.includes(ch)) return '[iIİ]'
-  if (ch === 'ı' || ch === 'ſ') return ch
-  return `[${ch.toLowerCase()}${ch.toUpperCase()}]`
-}
-
-// The closing tag for the name the opening tag actually used.
-function closingTagRe(name) {
-  return new RegExp(`</${[...name].map(closingLetter).join('')}[${WS}]*>`, 'u')
-}
-
-// Remove every <script>...</script> and <style>...</style> block, scanning
-// left to right like Python's re.sub. The block ends at the FIRST matching
-// closing tag (Python's lazy .*?, which also crosses newlines). An opening
-// tag with no closing tag is not a block: the search goes on from the
-// next character, and the tag itself is removed later as a plain tag.
-function removeScriptStyle(text) {
-  let out = ''
-  let kept = 0 // text before this index is already in `out` or removed
-  let searchFrom = 0
-  for (;;) {
-    OPEN_TAG_RE.lastIndex = searchFrom
-    const open = OPEN_TAG_RE.exec(text)
-    if (!open) break
-    const afterOpen = open.index + open[0].length
-    const close = closingTagRe(open[1]).exec(text.slice(afterOpen))
-    if (!close) {
-      searchFrom = open.index + 1
-      continue
-    }
-    out += text.slice(kept, open.index)
-    kept = searchFrom = afterOpen + close.index + close[0].length
-  }
-  return out + text.slice(kept)
-}
+// HTML: <script>...</script> and <style>...</style> blocks go with their
+// contents; any other tag goes, the text around it stays.
+// Same pattern as _SCRIPT_STYLE_RE in backend/app/validation.py.
+// [\s\S] means "any character, newlines too" (Python's DOTALL flag).
+// JavaScript and Python treat a few rare Unicode characters differently here:
+// the Turkish İ/ı, the long s ſ, non-English letters or digits right after
+// the tag name, and rare spaces (\x1c-\x1f, \x85, \ufeff) before the
+// closing ">". Accepted on 2026-12-23: only crafted input hits it, and the
+// server is the final check, so its error then shows next to the field.
+const SCRIPT_STYLE_RE = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi
 
 const TAG_RE = /<[^<>]*>/g
 
@@ -132,7 +75,7 @@ export function stripHtml(text) {
   let previous = null
   while (previous !== text) {
     previous = text
-    text = removeScriptStyle(text).replace(TAG_RE, '')
+    text = text.replace(SCRIPT_STYLE_RE, '').replace(TAG_RE, '')
   }
   return text
 }
