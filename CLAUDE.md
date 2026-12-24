@@ -54,7 +54,7 @@ Vendor Onboarding Portal, an internship assignment. An admin registers vendors, 
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c), edit (T6d) and delete (T6f) done; no UI library, no TypeScript (decided 2026-12-22) |
+| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c), edit (T6d), delete (T6f) and the Export CSV link (T8a) done; no UI library, no TypeScript (decided 2026-12-22) |
 | Backend | Python, **FastAPI** | approved by my mentor; keep core logic framework-neutral |
 | Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
 
@@ -210,4 +210,5 @@ Delete (decided 2026-12-23): after a delete the app goes to the plain list with 
 Edit page: `validateEditFiles` in `validation.js` copies `check_edit_files` in `vendors.py`; keep them in sync like the create rules. Clearing the GST number shows the note "Saving will delete the GST certificate on file." (decided 2026-12-23).
 Detail page: only all-digit ids are sent to the server; anything else shows "Vendor not found" without a request. "Vendor created." shows once and is cleared from the history entry (decided 2026-12-23).
 `frontend/src/validation.js` is a hand-made copy of `validation.py`: if a rule or message changes in one, change the other and its tests. One accepted exception (decided 2026-12-23, T6e): the `<script>`/`<style>` matcher uses JavaScript's own case and space rules, so crafted input with rare Unicode (İ ı ſ, non-English letters or digits right after the tag name, rare spaces before `>`) can be cleaned differently in the browser; the server stays the final check.
-T7 (README, `frontend/README.md`, the discussion doc, `docs/demo-script.md`) in the T7 PR. Next: I take the 7 screenshots (names in `docs/demo-script.md`) for a small follow-up PR, and practise the demo. Bonus (T8) on 2026-12-24. See `docs/board.md`.
+T7 (README, `frontend/README.md`, the discussion doc, `docs/demo-script.md`) in the T7 PR. Next: I take the 7 screenshots (names in `docs/demo-script.md`) for a small follow-up PR, and practise the demo. See `docs/board.md`.
+Bonus: T8a (CSV export) in PR; order T8a → T8b audit log → T8c login → T8d import (waits on the mentor question). CSV only, no Excel (decided 2026-12-24).
