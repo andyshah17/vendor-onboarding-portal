@@ -24,7 +24,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T8a | CSV export | backend-dev, frontend-dev | `claude/T8a-csv-export` | | Split from T8 by Angad 2026-12-24; CSV only (no Excel). Backend and frontend on one branch: GET /vendors/export and an Export CSV link on the list for the vendors shown. QA round 1 PASS: backend 1361 passed / 2 skipped; frontend 2478 passed; lint clean, build OK. Waiting for Angad's Gate 2. |
+| T8a | CSV export | backend-dev, frontend-dev | `claude/T8a-csv-export` | 21 | Split from T8 by Angad 2026-12-24; CSV only (no Excel). Backend and frontend on one branch: GET /vendors/export and an Export CSV link on the list for the vendors shown. QA round 1 PASS: backend 1361 passed / 2 skipped; frontend 2478 passed; lint clean, build OK. Waiting for Angad's Gate 2. |
 
 ## Done
 
