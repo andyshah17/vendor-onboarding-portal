@@ -13,6 +13,7 @@ Built as an internship assignment (21–23 December 2026) by Angad, with a team 
 - [x] **View** a vendor with all its details, and view or download each document
 - [x] **Edit** a vendor, and replace or add documents
 - [x] **Delete** a vendor (soft delete) after a confirmation
+- [x] **Export** the vendors shown (with their search and filters) to a CSV file that opens in Excel
 - [x] **Validation** in the browser and on the server, with an error next to each field
 - [x] **Files**: PDF, JPG or PNG only (checked by content, not by name), 2 MB at most, renamed to `vendorId_docType_timestamp.ext`
 
@@ -144,6 +145,7 @@ More detail: [`backend/README.md`](backend/README.md) and [`frontend/README.md`]
 |-----------------|--------------|
 | `POST /vendors` | Register a vendor with its documents (multipart form) |
 | `GET /vendors?page=&search=&category=&status=` | The vendor list |
+| `GET /vendors/export?search=&category=&status=` | Every matching vendor as a `vendors.csv` download |
 | `GET /vendors/{id}` | One vendor with its documents |
 | `PUT /vendors/{id}` | Edit a vendor: every field, plus any documents to replace or add |
 | `DELETE /vendors/{id}` | Soft delete (204, no body) |
