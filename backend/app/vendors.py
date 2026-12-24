@@ -30,6 +30,8 @@ user input never becomes part of the SQL text.
 
 from __future__ import annotations
 
+import csv
+import io
 import math
 import re
 from datetime import datetime
@@ -423,6 +425,90 @@ def list_vendors(
         "total": total,
         "total_pages": math.ceil(total / PAGE_SIZE),
     }
+
+
+# ---------------------------------------------------------------------------
+# CSV export
+# ---------------------------------------------------------------------------
+
+# Column -> header text in the CSV, in the order of _PUBLIC_VENDOR_COLUMNS.
+CSV_HEADERS = {
+    "id": "ID",
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone",
+    "pan_number": "PAN number",
+    "gst_number": "GST number",
+    "category": "Category",
+    "address": "Address",
+    "city": "City",
+    "pincode": "Pincode",
+    "status": "Status",
+    "created_at": "Created at",
+    "updated_at": "Updated at",
+}
+
+# A spreadsheet treats a cell starting with one of these as a formula
+# (tab and carriage return can hide one). See guard_formula.
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+# The "byte order mark". Excel opens a CSV without it in the computer's
+# old local code page, so "Café" shows as "CafÃ©". With it, Excel knows
+# the file is UTF-8. Other programs simply skip it.
+_UTF8_BOM = "\ufeff"
+
+
+def guard_formula(value: Any) -> Any:
+    """Make a text cell safe to open in Excel ("CSV injection").
+
+    A value such as "=HYPERLINK(...)" would be run as a formula when the
+    file is opened. A leading ' makes Excel show it as plain text instead.
+    Ordinary values ("Café Ltd", "9876543210") are returned unchanged, and
+    so is anything that is not text (the id, None).
+    """
+    if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
+        return "'" + value
+    return value
+
+
+def export_vendors_csv(
+    conn,
+    search: str | None,
+    category: str | None,
+    status: str | None,
+) -> str:
+    """Every non-deleted vendor matching the filters, as CSV text.
+
+    Same filters (_list_filters) and same order as list_vendors, but all
+    matches at once: no pages and no COUNT. Args are already checked by
+    validate_list_params.
+
+    The text starts with a UTF-8 BOM (see _UTF8_BOM), then a header row.
+    An empty GST number (NULL) is an empty cell; dates are the same ISO
+    text as the API. The csv module adds the quotes needed for commas,
+    quotes and new lines inside a value.
+    """
+    where_sql, args = _list_filters(search, category, status)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {', '.join(_PUBLIC_VENDOR_COLUMNS)} FROM vendors"
+            f" WHERE {where_sql}"
+            " ORDER BY created_at DESC, id DESC",
+            args,
+        )
+        rows = cur.fetchall()
+    # End the read transaction so the connection holds no snapshot.
+    conn.rollback()
+
+    out = io.StringIO()
+    out.write(_UTF8_BOM)
+    writer = csv.writer(out)
+    writer.writerow(CSV_HEADERS[column] for column in _PUBLIC_VENDOR_COLUMNS)
+    for row in rows:
+        writer.writerow(
+            guard_formula(_iso(row[column])) for column in _PUBLIC_VENDOR_COLUMNS
+        )
+    return out.getvalue()
 
 
 # ---------------------------------------------------------------------------
