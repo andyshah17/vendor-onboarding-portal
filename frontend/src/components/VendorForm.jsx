@@ -305,7 +305,7 @@ export default function VendorForm({
           <ul>
             {summaryEntries.map(([field, message]) => (
               <li key={field}>
-                {FIELD_LABELS[field] ? (
+                {isFormField(field) ? (
                   <a
                     href={`#${inputId(field)}`}
                     onClick={(event) => {
@@ -421,6 +421,13 @@ function documentsByType(documents) {
 // compare with the stored one.
 function cleanUpper(value) {
   return cleanText(value || '').toUpperCase()
+}
+
+// True only for this form's own fields. A key from the server could be
+// "constructor" or "toString", and a plain FIELD_LABELS[field] lookup would
+// find the built-in function every object has; Object.hasOwn does not.
+function isFormField(field) {
+  return Object.hasOwn(FIELD_LABELS, field)
 }
 
 // Where a key goes in the summary: known fields in screen order, unknown

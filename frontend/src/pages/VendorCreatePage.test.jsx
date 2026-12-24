@@ -297,6 +297,30 @@ describe('VendorCreatePage: sending', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Invalid value.')
   })
 
+  // Every plain object has these built-in names, so a careless label
+  // lookup would find a function and show its source code as the label.
+  it.each(['constructor', 'toString', 'hasOwnProperty'])(
+    'a 422 key named "%s" shows its message as plain text, with no link and no function text',
+    async (key) => {
+      mockFetch(() =>
+        Promise.resolve(
+          jsonResponse({ errors: { [key]: 'Bad value.', name: 'Name must be 3-100 characters.' } }, 422),
+        ),
+      )
+      const user = userEvent.setup()
+      renderForm()
+      await fillValid(user)
+      await user.click(saveButton())
+
+      const summary = await screen.findByRole('alert')
+      const links = within(summary).getAllByRole('link')
+      expect(links).toHaveLength(1)
+      expect(links[0]).toHaveTextContent('Vendor name: Name must be 3-100 characters.')
+      expect(within(summary).getByText('Bad value.').tagName).toBe('LI')
+      expect(summary).not.toHaveTextContent(/function|native code/)
+    },
+  )
+
   it('a 422 with no field messages shows the general message at the top', async () => {
     mockFetch(() => Promise.resolve(jsonResponse({ errors: {} }, 422)))
     const user = userEvent.setup()
