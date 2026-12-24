@@ -5,7 +5,10 @@ log. before = the vendor row as stored, after = the cleaned values the
 edit writes, documents = what happened to each document type.
 """
 
+import re
+
 from app.audit import vendor_changes
+from app.config import BACKEND_DIR
 
 # A stored vendor (the cleaned form validate_vendor gives).
 STORED = {
@@ -80,3 +83,40 @@ def test_columns_outside_the_form_are_ignored():
     # e.g. a before row that also carries id or updated_at.
     before = {**STORED, "id": 7, "updated_at": "2026-12-24T10:00:00"}
     assert vendor_changes(before, dict(STORED), {}) is None
+
+
+# ---------------------------------------------------------------------------
+# add_audit_log.sql must create the same table as schema.sql
+# ---------------------------------------------------------------------------
+
+def audit_table_definition(sql: str) -> str:
+    """The CREATE TABLE audit_log statement, without comments, without
+    "IF NOT EXISTS" and with every run of spaces/newlines made one space,
+    so only a real difference in the columns or keys counts."""
+    without_comments = re.sub(r"--(?=\s|$).*$", "", sql, flags=re.MULTILINE)
+    found = re.search(r"CREATE TABLE (IF NOT EXISTS )?audit_log\b.*?;", without_comments,
+                      flags=re.DOTALL)
+    assert found, "no CREATE TABLE audit_log found"
+    text = found.group(0).replace("IF NOT EXISTS ", "")
+    return " ".join(text.split())
+
+
+def test_add_audit_log_sql_creates_the_same_table_as_schema_sql():
+    schema = (BACKEND_DIR / "schema.sql").read_text(encoding="utf-8")
+    add_file = (BACKEND_DIR / "add_audit_log.sql").read_text(encoding="utf-8")
+    assert audit_table_definition(add_file) == audit_table_definition(schema)
+
+
+def test_add_audit_log_sql_drops_nothing():
+    add_file = (BACKEND_DIR / "add_audit_log.sql").read_text(encoding="utf-8")
+    without_comments = re.sub(r"--(?=\s|$).*$", "", add_file, flags=re.MULTILINE)
+    assert "DROP" not in without_comments.upper()
+
+
+def test_audit_table_definition_ignores_only_comments_spaces_and_if_not_exists():
+    # Guards the test above: layout may differ, a real change may not.
+    plain = "CREATE TABLE audit_log (\n  id INT -- a comment\n);"
+    same = "CREATE TABLE IF NOT EXISTS audit_log (\n    id INT\n);"
+    changed = "CREATE TABLE IF NOT EXISTS audit_log (\n  id BIGINT\n);"
+    assert audit_table_definition(plain) == audit_table_definition(same)
+    assert audit_table_definition(plain) != audit_table_definition(changed)
