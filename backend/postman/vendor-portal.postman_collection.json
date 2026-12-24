@@ -384,6 +384,31 @@
         }
       },
       "response": []
+    },
+    {
+      "name": "Audit log",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "One page of the audit log: every vendor created, edited or deleted, 20 per page, newest first. Each item has id, vendor_id, vendor_name, action (CREATE, UPDATE or DELETE), changed_by (\"admin\" until there is a login), changed_at and changes. changes is null for CREATE and DELETE; for UPDATE it lists only what changed, e.g. {\"fields\": {\"city\": {\"old\": \"Pune\", \"new\": \"Mumbai\"}}, \"documents\": {\"PAN_CARD\": \"replaced\"}}. Deleted vendors' rows stay in the log. A page past the end returns items: []; a bad page is 422 with the same message as List vendors.",
+        "url": {
+          "raw": "{{baseUrl}}/audit-log?page=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "audit-log"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1",
+              "description": "Optional, default 1. A whole number of 1 or more."
+            }
+          ]
+        }
+      },
+      "response": []
     }
   ]
 }

@@ -83,6 +83,7 @@ Postman: import `postman/vendor-portal.postman_collection.json`. The
 | `GET /documents/{id}` | The document's file, shown inline; add `?download=1` to save it instead. 404 if missing, its vendor is deleted, or the file is gone. |
 | `PUT /vendors/{id}` | Full update (same multipart form as create; files optional). 200 + vendor, 422 field errors, 404 if missing or deleted. |
 | `DELETE /vendors/{id}` | Soft delete. 204 with no body; 404 if missing or already deleted. |
+| `GET /audit-log?page=` | Every create, edit and delete, 20 per page, newest first. 422 for a bad page. |
 
 Edit rules:
 
@@ -107,14 +108,44 @@ CSV export:
   gets a leading `'`, so Excel shows it as text instead of running it
   as a formula.
 
+Audit log:
+
+- Each create, edit and delete adds one row to the `audit_log` table, in
+  the same transaction as the change: a change that fails leaves no row.
+- An edit records only what changed: the fields with their old and new
+  value, and each document "added", "replaced" or "removed". An edit
+  that changes nothing adds no row. Create and delete rows have
+  `changes: null`.
+- `changed_by` is `"admin"` for now (there is no login yet).
+- Deleted vendors' rows stay in the log, with the vendor's name.
+- The log never holds file paths.
+
+Adding the audit log table to a database that already has data: run
+`add_audit_log.sql` once, as root (the app's own MySQL user cannot
+create tables). It only creates `audit_log` and drops nothing. From the
+project folder, in PowerShell:
+
+```powershell
+cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < backend\add_audit_log.sql'
+```
+
+bash:
+
+```bash
+mysql -u root -p < backend/add_audit_log.sql
+```
+
+Do not run `schema.sql` for this: it drops every table first.
+
 Errors: 422 is always `{"errors": {field: message}}`, 404 is
 `{"error": message}`. Responses never contain file paths or the
 `is_deleted` / `deleted_at` columns.
 
 ## Tests need MySQL
 
-The MySQL tests (`test_vendors*.py`, `test_api_*.py`) use a separate
-database, `vendor_portal_test` (the `TEST_DB_NAME` setting). They rebuild
+The MySQL tests (`test_vendors*.py`, `test_api_*.py`, `test_audit_db.py`,
+`test_audit_api.py`) use a separate database, `vendor_portal_test` (the
+`TEST_DB_NAME` setting). They rebuild
 its tables from `schema.sql` at the start of each run and empty them
 between tests, so they never touch `vendor_portal`. As a safety check, the
 run stops if `TEST_DB_NAME` does not end in `_test`.
