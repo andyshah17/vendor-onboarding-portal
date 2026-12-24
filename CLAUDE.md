@@ -193,7 +193,12 @@ npm run lint       # oxlint
 5. The repo can be **public**.
 6. Address and city lengths (255 and 100) are fine.
 
-No open questions right now. If a new one comes up, list it here instead of deciding it.
+If a new question comes up, list it here instead of deciding it.
+
+**Open question (2026-12-24), for the CSV bulk import (T8d):** every vendor must have a PAN card file, but a CSV row cannot carry a file. Which should it be?
+(a) Imported vendors are saved without documents and shown as "PAN card missing" until one is uploaded through Edit.
+(b) The import also takes a ZIP of files named by PAN number.
+(c) Skip the import feature.
 
 ## Status (2026-12-23)
 
