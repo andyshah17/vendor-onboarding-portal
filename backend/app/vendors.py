@@ -339,6 +339,34 @@ def _like_contains(text: str) -> str:
     return f"%{escaped}%"
 
 
+def _list_filters(
+    search: str | None,
+    category: str | None,
+    status: str | None,
+) -> tuple[str, list[Any]]:
+    """The WHERE text and its values for the list and the CSV export.
+
+    One function for both, so the export always holds exactly the vendors
+    the list shows for the same search and filters.
+
+    Returns ("is_deleted = FALSE AND ...", [values for the %s marks]).
+    """
+    # WHERE parts are fixed text written here; user values go in `args`.
+    where = ["is_deleted = FALSE"]
+    args: list[Any] = []
+    if search:
+        pattern = _like_contains(search)
+        where.append(r"(name LIKE %s ESCAPE '\\' OR email LIKE %s ESCAPE '\\')")
+        args += [pattern, pattern]
+    if category:
+        where.append("category = %s")
+        args.append(category)
+    if status:
+        where.append("status = %s")
+        args.append(status)
+    return " AND ".join(where), args
+
+
 def list_vendors(
     conn,
     page: int,
@@ -367,20 +395,7 @@ def list_vendors(
     it simple. The leading "%" means the index cannot help, which is fine
     for an admin list of this size.
     """
-    # WHERE parts are fixed text written here; user values go in `args`.
-    where = ["is_deleted = FALSE"]
-    args: list[Any] = []
-    if search:
-        pattern = _like_contains(search)
-        where.append(r"(name LIKE %s ESCAPE '\\' OR email LIKE %s ESCAPE '\\')")
-        args += [pattern, pattern]
-    if category:
-        where.append("category = %s")
-        args.append(category)
-    if status:
-        where.append("status = %s")
-        args.append(status)
-    where_sql = " AND ".join(where)
+    where_sql, args = _list_filters(search, category, status)
 
     with conn.cursor() as cur:
         cur.execute(f"SELECT COUNT(*) AS n FROM vendors WHERE {where_sql}", args)
