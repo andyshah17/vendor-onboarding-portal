@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
-import { AppRoutes } from './App'
-import { jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
+import App, { AppRoutes } from './App'
+import { auditEntry, jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
 function renderAt(url) {
   return render(
@@ -47,8 +48,78 @@ describe('routes', () => {
     expect(screen.queryByText('Vendor created.')).toBeNull()
   })
 
+  it('/audit-log shows the audit log page', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([auditEntry({ vendor_name: 'Logged Co' })]))))
+    renderAt('/audit-log')
+    expect(screen.getByRole('heading', { name: 'Audit log' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Logged Co' })).toBeInTheDocument()
+  })
+
   it('an unknown path shows Page not found', () => {
     renderAt('/nowhere')
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+})
+
+describe('header navigation', () => {
+  // The whole app with its header, starting at `url`.
+  function renderAppAt(url) {
+    return render(
+      <MemoryRouter initialEntries={[url]}>
+        <App />
+      </MemoryRouter>,
+    )
+  }
+
+  // Every answer is an empty list: enough for the list and the audit log.
+  function answerEmptyLists() {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([]))))
+  }
+
+  const mainNav = () => screen.getByRole('navigation', { name: 'Main' })
+
+  it('links to the vendor list and the audit log', async () => {
+    answerEmptyLists()
+    renderAppAt('/vendors')
+    await screen.findByText('No vendors found.')
+
+    const links = within(mainNav()).getAllByRole('link')
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Vendors', '/vendors'],
+      ['Audit log', '/audit-log'],
+    ])
+  })
+
+  it('marks "Audit log" as the current page on the audit log', async () => {
+    answerEmptyLists()
+    renderAppAt('/audit-log')
+    await screen.findByText('No changes recorded yet.')
+
+    expect(within(mainNav()).getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page')
+    expect(within(mainNav()).getByRole('link', { name: 'Vendors' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('marks "Vendors" on the list and on a vendor page', async () => {
+    answerEmptyLists()
+    const { unmount } = renderAppAt('/vendors')
+    await screen.findByText('No vendors found.')
+    expect(within(mainNav()).getByRole('link', { name: 'Vendors' })).toHaveAttribute('aria-current', 'page')
+    expect(within(mainNav()).getByRole('link', { name: 'Audit log' })).not.toHaveAttribute('aria-current')
+    unmount()
+
+    mockFetch(() => Promise.resolve(jsonResponse(vendor({ id: 5, documents: [] }))))
+    renderAppAt('/vendors/5')
+    await screen.findByRole('heading', { name: /Vendor 5/ })
+    expect(within(mainNav()).getByRole('link', { name: 'Vendors' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('clicking "Audit log" opens the audit log', async () => {
+    answerEmptyLists()
+    renderAppAt('/vendors')
+    await screen.findByText('No vendors found.')
+
+    await userEvent.click(within(mainNav()).getByRole('link', { name: 'Audit log' }))
+    expect(screen.getByRole('heading', { name: 'Audit log' })).toBeInTheDocument()
+    expect(await screen.findByText('No changes recorded yet.')).toBeInTheDocument()
   })
 })
