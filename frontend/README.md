@@ -13,11 +13,13 @@ Pages:
 | `/vendors/new` | Add vendor: the form with its documents |
 | `/vendors/:id` | Vendor details: view or download each document, Edit, Delete (with a confirmation panel) |
 | `/vendors/:id/edit` | Edit vendor: the same form, filled in; documents left empty are kept |
+| `/audit-log` | Audit log: every vendor created, edited or deleted, newest first, 20 per page; an edit shows each changed field (old → new) and document |
 | anything else | Page not found |
 
 The list keeps its search, filters and page in the address bar
 (`/vendors?search=acme&category=IT&page=2`), so Back, refresh and copied
-links show the same list.
+links show the same list. The audit log keeps its page there too
+(`/audit-log?page=2`). The header links to both.
 
 ## Install
 
@@ -89,17 +91,20 @@ src/
   api.js              every backend call; turns errors into one shape
   validation.js       browser copy of backend/app/validation.py (keep in sync)
   choices.js          category and status lists (same as validation.py)
-  format.js           date and count formatting
+  format.js           date, date-and-time and count formatting
+  labels.js           field and document names, shared by the pages
   ErrorBoundary.jsx   shows a message instead of a blank page on a crash
   index.css           the one stylesheet
   components/
     VendorForm.jsx    the vendor form, shared by create and edit
     StatusBadge.jsx   the Active/Inactive label
+    Pagination.jsx    Prev / Page 2 of 5 / Next, for the list and the audit log
   pages/
     VendorListPage.jsx
     VendorCreatePage.jsx
     VendorDetailPage.jsx
     VendorEditPage.jsx
+    AuditLogPage.jsx
     Placeholders.jsx  "page not found"
   test/               test setup and the fake-fetch helpers
 
