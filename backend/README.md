@@ -78,6 +78,7 @@ Postman: import `postman/vendor-portal.postman_collection.json`. The
 |-----------------|--------------|
 | `POST /vendors` | Register a vendor with its documents (multipart form). 201 + vendor, or 422 field errors. |
 | `GET /vendors?page=&search=&category=&status=` | Non-deleted vendors, 10 per page, newest first; search by part of name or email. 422 for a bad parameter. |
+| `GET /vendors/export?search=&category=&status=` | Every matching vendor as a `vendors.csv` download (same filters and order as the list, no pages). 422 for a bad parameter. |
 | `GET /vendors/{id}` | One vendor with its documents. 404 if missing or deleted. |
 | `GET /documents/{id}` | The document's file, shown inline; add `?download=1` to save it instead. 404 if missing, its vendor is deleted, or the file is gone. |
 | `PUT /vendors/{id}` | Full update (same multipart form as create; files optional). 200 + vendor, 422 field errors, 404 if missing or deleted. |
@@ -94,6 +95,17 @@ Edit rules:
   delete fails, the edit still succeeds and the old file stays on disk.
 - Soft delete keeps the vendor's files and document rows; they are just
   no longer listed or served. Its email, PAN and GST number stay taken.
+
+CSV export:
+
+- Columns: ID, Name, Email, Phone, PAN number, GST number, Category,
+  Address, City, Pincode, Status, Created at, Updated at. An empty GST
+  number is an empty cell; dates are the same ISO text as the API.
+- The file starts with a UTF-8 byte order mark so Excel shows accents
+  (e.g. "Café") correctly.
+- A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return
+  gets a leading `'`, so Excel shows it as text instead of running it
+  as a formula.
 
 Errors: 422 is always `{"errors": {field: message}}`, 404 is
 `{"error": message}`. Responses never contain file paths or the
