@@ -6,7 +6,9 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T8 | Bonus (only if all the above works): login, CSV export/import, audit log | (unassigned) | | | Angad, 2026-12-23: leave the bonus for tomorrow (2026-12-24). |
+| T8b | Audit log: who changed what, when ("who" is `admin` until login) | (unassigned) | | | Split from T8 by Angad 2026-12-24; order T8a, T8b, T8c, T8d. |
+| T8c | Admin login | (unassigned) | | | Split from T8 by Angad 2026-12-24. |
+| T8d | CSV import with failed-rows report | (unassigned) | | | Split from T8 by Angad 2026-12-24. Blocked: open mentor question on PAN cards (CLAUDE.md "Mentor's answers"). |
 
 ## In progress
 
@@ -22,7 +24,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T7 | README, screenshots, demo prep | Angad | `claude/T7-docs` | | Main README rewritten (setup, stack, API, validation, ER diagram, screenshots, decisions). frontend/README updated. docs/vendor-portal-discussion.md committed, brought up to 23 Dec, name corrected, checked against the assignment for copied phrases (none). New docs/demo-script.md (8-minute walkthrough, Q&A, screenshot list). docs/README index; CLAUDE.md schema-load command made PowerShell-safe. QA round 1 FAIL (PowerShell can't use `<`; venv activate blocked by script policy; a demo step would delete a GST certificate), all fixed. QA round 2 FAIL (full-path mysql command missing), fixed with QA's tested command. Screenshots: Angad takes 7, named in demo-script.md. Waiting for Angad's Gate 2. |
+| T8a | CSV export | backend-dev, frontend-dev | `claude/T8a-csv-export` | | Split from T8 by Angad 2026-12-24; CSV only (no Excel). Backend and frontend on one branch: GET /vendors/export and an Export CSV link on the list for the vendors shown. QA round 1 PASS: backend 1361 passed / 2 skipped; frontend 2478 passed; lint clean, build OK. Waiting for Angad's Gate 2. |
 
 ## Done
 
@@ -40,10 +42,17 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T6d | Edit vendor form | frontend-dev | `claude/T6d-edit-vendor` | 17 | Angad split T6d on 2026-12-23 (edit = T6d, delete = T6f). Edit page at /vendors/:id/edit, reusing VendorForm with an `existing` prop; the edit document rules copy the backend's check_edit_files. Angad's GST note ("Saving will delete the GST certificate on file."). "Vendor updated." shows once. StatusBadge moved to components/. QA round 1 PASS, no defects, 2282/2282 tests on 3 runs. A follow-up commit sped up three slow developer tests (about 3 s to under 0.8 s), verified with 2 more full runs. Merged 2026-12-23. |
 | T6f | Delete vendor with confirmation | frontend-dev | `claude/T6f-delete-vendor` | 18 | A React confirmation panel on the detail page (role=alertdialog, focus on Cancel, Escape closes). After the delete it goes to the list with replace, so Back skips the deleted vendor. "Vendor deleted." / "This vendor was already deleted." shown once on the list. api.js got a sendRequest/requestJson split for the 204. QA round 1 PASS, no defects: 2394/2394 tests on 3 runs, lint and build clean. Merged 2026-12-23. |
 | T6 | React frontend | frontend-dev | | | All parts merged (PRs 12, 13, 15, 16, 17, 18). |
+| T7 | README, screenshots, demo prep | Angad | `claude/T7-docs` | 19 | Main README rewritten (setup, stack, API, validation, ER diagram, screenshots, decisions). frontend/README updated. docs/vendor-portal-discussion.md committed, brought up to 23 Dec, name corrected, checked against the assignment for copied phrases (none). New docs/demo-script.md (8-minute walkthrough, Q&A, screenshot list). docs/README index; CLAUDE.md schema-load command made PowerShell-safe. QA round 1 FAIL (PowerShell can't use `<`; venv activate blocked by script policy; a demo step would delete a GST certificate), all fixed. QA round 2 FAIL (full-path mysql command missing), fixed with QA's tested command. Screenshots: Angad takes 7, named in demo-script.md, for a follow-up PR. Merged 2026-12-23. |
 
-Non-task PRs: PR 14 "Code standards" (readable, plain code; no TypeScript), branch `claude/code-standards`, merged 2026-12-23.
+Non-task PRs: PR 14 "Code standards" (readable, plain code; no TypeScript), branch `claude/code-standards`, merged 2026-12-23. PR 20 "Fix PyMySQL version" (requirements.txt asked for PyMySQL 2.2.8, which does not exist, so a fresh install failed; now `>=1.2.4`), branch `claude/fix-pymysql-version`, by the tech lead, merged 2026-12-24.
 
 ## Standups
+
+### 2026-12-24 (morning)
+
+- **Done since last standup:** PR 19 (T7) and PR 20 (PyMySQL version fix) merged. Angad split T8 into T8a-T8d, CSV only. T8a (CSV export) built; QA round 1 passed: backend 1361 passed / 2 skipped, frontend 2478, lint and build clean.
+- **Doing next:** Gate 2 and PR for T8a, then T8b (audit log).
+- **Blocked:** T8d waits on the mentor's answer about PAN cards.
 
 ### 2026-12-23 (late night)
 
