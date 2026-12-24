@@ -74,6 +74,13 @@ a:hover {
   margin-bottom: 1.25rem;
 }
 
+/* Buttons side by side on the right of a page heading: Export CSV and
+   Add vendor on the list, Edit and Delete on the detail page. */
+.heading-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
 /* ---------- Buttons ---------- */
 
 .button {
@@ -542,12 +549,6 @@ a:hover {
 }
 
 /* ---------- Delete: danger button and confirmation panel ---------- */
-
-/* Edit and Delete side by side in the detail heading. */
-.heading-actions {
-  display: flex;
-  gap: 0.75rem;
-}
 
 /* A button that destroys something: red, so it is never mistaken for a
    normal one. Same shape as .button; same red as .error-box. */

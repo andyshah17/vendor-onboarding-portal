@@ -551,3 +551,129 @@ describe('VendorListPage: "Vendor deleted." after a delete', () => {
     await waitFor(() => expect(currentUrl()).toBe('/vendors/new'))
   })
 })
+
+describe('VendorListPage: Export CSV link', () => {
+  const exportLink = () => screen.queryByRole('link', { name: 'Export the vendors shown to CSV' })
+
+  it('appears after a successful load with vendors, with the visible text Export CSV', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors')
+    await screen.findByText('1 vendor')
+    expect(exportLink()).toBeInTheDocument()
+    expect(exportLink()).toHaveTextContent('Export CSV')
+  })
+
+  it('has the download attribute, so the browser saves the file', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors')
+    await screen.findByText('1 vendor')
+    expect(exportLink()).toHaveAttribute('download')
+  })
+
+  it('points at the export with no filters when the URL has none', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors')
+    await screen.findByText('1 vendor')
+    expect(exportLink()).toHaveAttribute('href', 'http://localhost:8000/vendors/export')
+  })
+
+  it("uses the URL's search, category and status, but not its page", async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()], { total: 30, page: 2 }))))
+    renderAt('/vendors?page=2&search=acme&category=IT&status=Active')
+    await screen.findByText('30 vendors')
+    expect(exportLink()).toHaveAttribute(
+      'href',
+      'http://localhost:8000/vendors/export?search=acme&category=IT&status=Active',
+    )
+  })
+
+  it('follows the filters when they change', async () => {
+    const user = userEvent.setup()
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors?category=IT')
+    await screen.findByText('1 vendor')
+    expect(exportLink()).toHaveAttribute('href', 'http://localhost:8000/vendors/export?category=IT')
+
+    await user.selectOptions(screen.getByLabelText('Status'), 'Inactive')
+    await waitFor(() =>
+      expect(exportLink()).toHaveAttribute('href', 'http://localhost:8000/vendors/export?category=IT&status=Inactive'),
+    )
+  })
+
+  it('follows the search once it is applied, not while it is still being typed', async () => {
+    const user = userEvent.setup()
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([vendor()]))))
+    renderAt('/vendors')
+    await screen.findByText('1 vendor')
+
+    await user.type(screen.getByLabelText('Search'), 'acme')
+    // Typed but the pause has not ended: the URL, and so the link, still
+    // show the list on screen.
+    expect(exportLink()).toHaveAttribute('href', 'http://localhost:8000/vendors/export')
+
+    await waitFor(() =>
+      expect(exportLink()).toHaveAttribute('href', 'http://localhost:8000/vendors/export?search=acme'),
+    )
+  })
+
+  it('is not shown while the list is loading', async () => {
+    const answer = deferred()
+    mockFetch(() => answer.promise)
+    renderAt('/vendors')
+    expect(screen.getByText('Loading vendors...')).toBeInTheDocument()
+    expect(exportLink()).not.toBeInTheDocument()
+
+    await act(async () => answer.resolve(jsonResponse(listPage([vendor({ name: 'Arrived' })]))))
+    await screen.findByText('Arrived')
+    expect(exportLink()).toBeInTheDocument()
+  })
+
+  it('is hidden while new filters load, even though the old rows stay on screen', async () => {
+    const user = userEvent.setup()
+    const second = deferred()
+    let calls = 0
+    mockFetch(() => {
+      calls += 1
+      return calls === 1 ? Promise.resolve(jsonResponse(listPage([vendor({ name: 'Old row' })]))) : second.promise
+    })
+    renderAt('/vendors')
+    await screen.findByText('Old row')
+    expect(exportLink()).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Category'), 'IT')
+    expect(screen.getByText('Old row')).toBeInTheDocument()
+    expect(exportLink()).not.toBeInTheDocument()
+
+    await act(async () => second.resolve(jsonResponse(listPage([vendor({ name: 'New row' })]))))
+    await screen.findByText('New row')
+    expect(exportLink()).toHaveAttribute('href', 'http://localhost:8000/vendors/export?category=IT')
+  })
+
+  it('is not shown when the list has no vendors', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([]))))
+    renderAt('/vendors?search=zzz')
+    await screen.findByText('No vendors found.')
+    expect(exportLink()).not.toBeInTheDocument()
+  })
+
+  it('is not shown on a page past the end (no vendors on screen)', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse(listPage([], { total: 12, page: 9 }))))
+    renderAt('/vendors?page=9')
+    await screen.findByText('No vendors found.')
+    expect(exportLink()).not.toBeInTheDocument()
+  })
+
+  it('is not shown when the list could not be loaded', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    renderAt('/vendors')
+    await screen.findByRole('alert')
+    expect(exportLink()).not.toBeInTheDocument()
+  })
+
+  it('is not shown when the URL has a bad value (422)', async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { category: 'Choose a valid category.' } }, 422)))
+    renderAt('/vendors?category=nope')
+    await screen.findByRole('alert')
+    expect(exportLink()).not.toBeInTheDocument()
+  })
+})

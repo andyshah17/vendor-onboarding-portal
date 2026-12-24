@@ -9,7 +9,7 @@ Pages:
 | Address | Page |
 |---------|------|
 | `/` | Goes to `/vendors` |
-| `/vendors` | Vendor list: search, category/status filters, 10 per page |
+| `/vendors` | Vendor list: search, category/status filters, 10 per page, Export CSV of the vendors shown |
 | `/vendors/new` | Add vendor: the form with its documents |
 | `/vendors/:id` | Vendor details: view or download each document, Edit, Delete (with a confirmation panel) |
 | `/vendors/:id/edit` | Edit vendor: the same form, filled in; documents left empty are kept |

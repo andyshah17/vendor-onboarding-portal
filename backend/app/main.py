@@ -31,6 +31,7 @@ from app.files import MAX_FILE_SIZE
 from app.vendors import (
     VendorNotFound,
     create_vendor,
+    export_vendors_csv,
     find_document_file,
     get_vendor,
     list_vendors,
@@ -195,6 +196,36 @@ def list_vendors_route(
     if errors:
         return JSONResponse(status_code=422, content={"errors": errors})
     return list_vendors(conn, clean["page"], clean["search"], clean["category"], clean["status"])
+
+
+# This route MUST stay above GET /vendors/{vendor_id}. FastAPI tries the
+# routes in the order they are written, and "/vendors/{vendor_id}" also
+# matches "/vendors/export" (with vendor_id = "export"), which would
+# answer 404 "Vendor not found." instead of the file.
+@app.get("/vendors/export")
+def export_vendors_route(
+    search: str | None = None,
+    category: str | None = None,
+    status: str | None = None,
+    conn=Depends(get_db),
+):
+    """Download every matching vendor as vendors.csv (no pages).
+
+    Same search and filters, same checks and same 422 messages as
+    GET /vendors. A `page` parameter is not read at all, so one left in
+    the URL by the list page does no harm.
+    """
+    clean, errors = validate_list_params(
+        {"page": None, "search": search, "category": category, "status": status}
+    )
+    if errors:
+        return JSONResponse(status_code=422, content={"errors": errors})
+    text = export_vendors_csv(conn, clean["search"], clean["category"], clean["status"])
+    return Response(
+        content=text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="vendors.csv"'},
+    )
 
 
 VENDOR_NOT_FOUND = {"error": "Vendor not found."}

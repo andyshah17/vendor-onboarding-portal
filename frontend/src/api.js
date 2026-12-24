@@ -44,15 +44,33 @@ export class ApiError extends Error {
  * "abc" or "0" is valid and answers with its own message.
  */
 export function buildListUrl({ page, search, category, status } = {}) {
+  return urlWithQuery('/vendors', { page, search: search?.trim(), category, status })
+}
+
+/**
+ * The address of GET /vendors/export: every vendor matching the search
+ * and filters, as a CSV file. The list page puts it straight in a link
+ * (no fetch here): the server's Content-Disposition "attachment" header
+ * makes the browser save the file itself.
+ * Same filters as buildListUrl, but no page: the export is never paged.
+ */
+export function exportUrl({ search, category, status } = {}) {
+  return urlWithQuery('/vendors/export', { search: search?.trim(), category, status })
+}
+
+// API_BASE + path + "?name=value&..." for the values that are not empty
+// (undefined, null or ''). Shared by the list and the export, so both
+// send the filters the same way. URLSearchParams encodes "&", spaces and
+// the like.
+function urlWithQuery(path, values) {
   const params = new URLSearchParams()
-  const values = { page, search: search?.trim(), category, status }
   for (const [key, value] of Object.entries(values)) {
     if (value !== undefined && value !== null && String(value) !== '') {
       params.set(key, String(value))
     }
   }
   const query = params.toString()
-  return `${API_BASE}/vendors${query ? `?${query}` : ''}`
+  return `${API_BASE}${path}${query ? `?${query}` : ''}`
 }
 
 /**
