@@ -3,14 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { deleteVendor, documentUrl, getVendor } from '../api'
 import StatusBadge from '../components/StatusBadge'
 import { formatDate } from '../format'
-
-// The three document types, in the order the table always shows them.
-// Same types as the doc_type values in backend/schema.sql.
-const DOCUMENT_TYPES = [
-  { type: 'PAN_CARD', label: 'PAN card' },
-  { type: 'GST_CERTIFICATE', label: 'GST certificate' },
-  { type: 'CANCELLED_CHEQUE', label: 'Cancelled cheque' },
-]
+import { DOCUMENT_TYPES } from '../labels'
 
 /**
  * One vendor's page at /vendors/:id: its details and its documents.
