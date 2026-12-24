@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { listVendors } from '../api'
+import { exportUrl, listVendors } from '../api'
 import { CATEGORIES, STATUSES, pickChoice } from '../choices'
 import StatusBadge from '../components/StatusBadge'
 import { countVendors, formatDate } from '../format'
@@ -213,6 +213,12 @@ export default function VendorListPage() {
 
   const hasFilters = Boolean(urlSearch || urlCategory || urlStatus)
 
+  // Export only when the list on screen is loaded, without an error, and
+  // has vendors: while loading, on an error or with no results there is
+  // nothing to export (and a link made for the old filters could save a
+  // file that does not match the new list).
+  const canExport = !loading && !result.error && result.data?.items.length > 0
+
   return (
     <section>
       {deleteMessage && (
@@ -223,9 +229,25 @@ export default function VendorListPage() {
 
       <div className="page-heading">
         <h1>Vendors</h1>
-        <Link to="/vendors/new" className="button button-primary">
-          Add vendor
-        </Link>
+        <div className="heading-actions">
+          {canExport && (
+            // A plain link, not a fetch: the server answers with a file
+            // ("attachment"), so the browser saves it by itself. `download`
+            // says the same from our side. The filters come from the URL,
+            // not the search box, so the file matches the list on screen.
+            <a
+              href={exportUrl({ search: urlSearch, category: urlCategory, status: urlStatus })}
+              download
+              className="button"
+              aria-label="Export the vendors shown to CSV"
+            >
+              Export CSV
+            </a>
+          )}
+          <Link to="/vendors/new" className="button button-primary">
+            Add vendor
+          </Link>
+        </div>
       </div>
 
       <div className="filters">
