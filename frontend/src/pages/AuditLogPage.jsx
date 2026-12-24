@@ -184,7 +184,9 @@ function inFormOrder(object, order) {
 // "phone" -> "Phone". A field the app does not know yet (added on the
 // server later) shows under its own name rather than not at all.
 function fieldLabel(field) {
-  return FIELD_LABELS[field] || field
+  // Only FIELD_LABELS' own keys: a plain lookup would also find built-in
+  // object properties, so "constructor" would show as a function's text.
+  return Object.hasOwn(FIELD_LABELS, field) ? FIELD_LABELS[field] : field
 }
 
 // "PAN_CARD" -> "PAN card"; an unknown type shows as it came.
