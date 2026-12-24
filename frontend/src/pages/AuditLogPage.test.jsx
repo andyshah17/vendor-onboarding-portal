@@ -179,7 +179,7 @@ describe('AuditLogPage: the table', () => {
     answerWith(auditPage([auditEntry({ action: 'UPDATE', changes })]))
     renderAt('/audit-log')
 
-    expect(await changeLines()).toEqual(['PAN card replaced', 'Cancelled cheque added', 'GST certificate removed'])
+    expect(await changeLines()).toEqual(['PAN card replaced', 'GST certificate removed', 'Cancelled cheque added'])
   })
 
   it('lists field changes before document changes', async () => {
@@ -191,6 +191,62 @@ describe('AuditLogPage: the table', () => {
     renderAt('/audit-log')
 
     expect(await changeLines()).toEqual(['GST number: 27ABCDE1234F1Z5 → (empty)', 'GST certificate removed'])
+  })
+
+  it('shows fields and documents in form order, whatever order the server sends', async () => {
+    // The order MySQL's JSON column gives back (shorter keys first), as
+    // seen on a live server.
+    const changes = {
+      fields: {
+        city: { old: 'Pune', new: 'Mumbai' },
+        name: { old: 'A', new: 'B' },
+        phone: { old: '9876543210', new: '9123456789' },
+        status: { old: 'Active', new: 'Inactive' },
+        address: { old: '1 Main Road', new: '2 Main Road' },
+        pincode: { old: '411001', new: '400001' },
+        category: { old: 'IT', new: 'Services' },
+        gst_number: { old: null, new: '27ABCDE1234F1Z5' },
+      },
+      documents: { CANCELLED_CHEQUE: 'added', GST_CERTIFICATE: 'added', PAN_CARD: 'replaced' },
+    }
+    answerWith(auditPage([auditEntry({ action: 'UPDATE', changes })]))
+    renderAt('/audit-log')
+
+    expect(await changeLines()).toEqual([
+      'Vendor name: A → B',
+      'Phone: 9876543210 → 9123456789',
+      'GST number: (empty) → 27ABCDE1234F1Z5',
+      'Category: IT → Services',
+      'Address: 1 Main Road → 2 Main Road',
+      'City: Pune → Mumbai',
+      'Pincode: 411001 → 400001',
+      'Status: Active → Inactive',
+      'PAN card replaced',
+      'GST certificate added',
+      'Cancelled cheque added',
+    ])
+  })
+
+  it('puts fields and documents the app does not know last, in the order they came', async () => {
+    const changes = {
+      fields: {
+        website: { old: 'a.in', new: 'b.in' },
+        email: { old: 'a@x.in', new: 'b@x.in' },
+        fax: { old: '1', new: '2' },
+      },
+      documents: { LICENCE: 'added', GST_CERTIFICATE: 'removed', AUDIT_REPORT: 'added' },
+    }
+    answerWith(auditPage([auditEntry({ action: 'UPDATE', changes })]))
+    renderAt('/audit-log')
+
+    expect(await changeLines()).toEqual([
+      'Email: a@x.in → b@x.in',
+      'website: a.in → b.in',
+      'fax: 1 → 2',
+      'GST certificate removed',
+      'LICENCE added',
+      'AUDIT_REPORT added',
+    ])
   })
 
   it('shows a field or document type the app does not know under its own name', async () => {

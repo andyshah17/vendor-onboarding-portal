@@ -142,16 +142,17 @@ function AuditLogBody({ result, loading, onPageChange }) {
 }
 
 /**
- * What an edit changed, one line each: fields first, then documents.
+ * What an edit changed, one line each: fields first, then documents,
+ * each in form order (see inFormOrder).
  *   "Phone: 9876543210 → 9123456789"
  *   "PAN card replaced"
  * A "Created" or "Deleted" entry has no changes (null) and shows a dash.
  */
 function ChangeList({ changes }) {
-  const fieldLines = Object.entries(changes?.fields || {}).map(
+  const fieldLines = inFormOrder(changes?.fields, FIELD_ORDER).map(
     ([field, { old, new: newValue }]) => `${fieldLabel(field)}: ${shownValue(old)} → ${shownValue(newValue)}`,
   )
-  const documentLines = Object.entries(changes?.documents || {}).map(
+  const documentLines = inFormOrder(changes?.documents, DOCUMENT_ORDER).map(
     ([docType, what]) => `${documentLabel(docType)} ${what}`,
   )
   const lines = [...fieldLines, ...documentLines]
@@ -164,6 +165,20 @@ function ChangeList({ changes }) {
       ))}
     </ul>
   )
+}
+
+// The order the form shows the fields and the detail page the documents.
+const FIELD_ORDER = Object.keys(FIELD_LABELS)
+const DOCUMENT_ORDER = DOCUMENT_TYPES.map(({ type }) => type)
+
+// The [key, value] pairs of `object`, sorted by where each key is in
+// `order`. Needed because MySQL's JSON column re-sorts an object's keys
+// (shorter keys first), so the server's order is not the form's.
+// Keys not in `order` go last; sort keeps equal ones as they came, so
+// unknown keys stay in the server's order.
+function inFormOrder(object, order) {
+  const position = (key) => (order.includes(key) ? order.indexOf(key) : order.length)
+  return Object.entries(object || {}).sort(([a], [b]) => position(a) - position(b))
 }
 
 // "phone" -> "Phone". A field the app does not know yet (added on the
