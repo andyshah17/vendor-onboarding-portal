@@ -165,6 +165,43 @@
       "response": []
     },
     {
+      "name": "Export vendors (CSV)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Every non-deleted vendor that matches the search and filters, as a vendors.csv download (Content-Disposition: attachment). Same filters and order as List vendors (newest first) but with no pages. The file starts with a UTF-8 byte order mark so Excel shows accents correctly; a cell starting with =, +, -, @, a tab or a carriage return gets a leading ' so Excel does not run it as a formula. 422 returns the same field errors as List vendors. In Postman use Send and Download to save the file. Untick the parameters you do not need.",
+        "url": {
+          "raw": "{{baseUrl}}/vendors/export?search=acme&category=IT",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "vendors",
+            "export"
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "acme",
+              "description": "Optional. Part of the name or email, any case. % and _ match literally. Max 100 characters."
+            },
+            {
+              "key": "category",
+              "value": "IT",
+              "description": "Optional: IT, Logistics, Manufacturing or Services (any case). Blank = all."
+            },
+            {
+              "key": "status",
+              "value": "Active",
+              "description": "Optional: Active or Inactive (any case). Blank = all.",
+              "disabled": true
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
       "name": "Get vendor",
       "request": {
         "method": "GET",
