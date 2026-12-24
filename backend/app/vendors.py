@@ -40,6 +40,7 @@ from typing import Any
 
 import pymysql
 
+from app.audit import record, vendor_changes
 from app.files import check_file, delete_file, make_filename, resolve_upload_path, save_file
 from app.validation import CATEGORIES, STATUSES, pick_choice, validate_vendor
 
@@ -628,6 +629,8 @@ def _create_attempt(
                     "INSERT INTO documents (vendor_id, doc_type, file_path) VALUES (%s, %s, %s)",
                     (vendor_id, doc_type, name),
                 )
+        # Same transaction: a rollback (or retry) takes the log row with it.
+        record(conn, vendor_id, "CREATE")
         # Read it back BEFORE the commit (see _read_back).
         vendor = _read_back(conn, vendor_id)
         conn.commit()
@@ -857,8 +860,10 @@ def _update_attempt(
     again on each try.
     """
     with conn.cursor() as cur:
+        # Every form column, not only PAN and GST: the audit log compares
+        # them with the new values (audit.vendor_changes).
         cur.execute(
-            "SELECT pan_number, gst_number FROM vendors"
+            f"SELECT {', '.join(VENDOR_COLUMNS)} FROM vendors"
             " WHERE id = %s AND is_deleted = FALSE FOR UPDATE",
             (vendor_id,),
         )
@@ -895,6 +900,7 @@ def _update_attempt(
     now = now or datetime.now()
     saved: list[str] = []      # new files written by this call
     to_delete: list[str] = []  # old files to remove after the commit
+    documents: dict[str, str] = {}  # doc_type -> "added"/"replaced"/"removed", for the log
     try:
         with conn.cursor() as cur:
             # Every editable column, never id / is_deleted / deleted_at /
@@ -921,12 +927,14 @@ def _update_attempt(
                         (name, vendor_id, doc_type),
                     )
                     to_delete.append(on_file[doc_type])
+                    documents[doc_type] = "replaced"
                 else:
                     cur.execute(
                         "INSERT INTO documents (vendor_id, doc_type, file_path)"
                         " VALUES (%s, %s, %s)",
                         (vendor_id, doc_type, name),
                     )
+                    documents[doc_type] = "added"
             if clean["gst_number"] is None and "GST_CERTIFICATE" in on_file:
                 # GST number cleared: the certificate goes too (row now,
                 # file after the commit).
@@ -935,6 +943,12 @@ def _update_attempt(
                     (vendor_id,),
                 )
                 to_delete.append(on_file["GST_CERTIFICATE"])
+                documents["GST_CERTIFICATE"] = "removed"
+        # Log the edit in the same transaction. An edit that changes
+        # nothing (same values, no files) writes no row.
+        changes = vendor_changes(current, clean, documents)
+        if changes is not None:
+            record(conn, vendor_id, "UPDATE", changes)
         vendor = _read_back(conn, vendor_id)
         conn.commit()
     except Exception as exc:
@@ -959,12 +973,22 @@ def soft_delete_vendor(conn, vendor_id: int) -> bool:
     are KEPT (mentor's decision, CLAUDE.md): they are simply no longer
     listed or served. "AND is_deleted = FALSE" keeps the first deleted_at
     when the same vendor is deleted twice.
+
+    The audit log row is written in the same transaction, and only when
+    a vendor was really deleted now (not for a missing one).
     """
-    with conn.cursor() as cur:
-        changed = cur.execute(
-            "UPDATE vendors SET is_deleted = TRUE, deleted_at = CURRENT_TIMESTAMP"
-            " WHERE id = %s AND is_deleted = FALSE",
-            (vendor_id,),
-        )
-    conn.commit()
+    try:
+        with conn.cursor() as cur:
+            changed = cur.execute(
+                "UPDATE vendors SET is_deleted = TRUE, deleted_at = CURRENT_TIMESTAMP"
+                " WHERE id = %s AND is_deleted = FALSE",
+                (vendor_id,),
+            )
+        if changed == 1:
+            record(conn, vendor_id, "DELETE")
+        conn.commit()
+    except Exception:
+        # Neither the delete nor its log row may be saved alone.
+        _rollback_quietly(conn)
+        raise
     return changed == 1

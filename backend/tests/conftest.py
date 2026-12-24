@@ -88,8 +88,9 @@ def test_db(test_settings):
 
 
 def _empty_tables(conn) -> None:
-    # documents first: it points at vendors (foreign key).
+    # audit_log and documents first: they point at vendors (foreign key).
     with conn.cursor() as cur:
+        cur.execute("DELETE FROM audit_log")
         cur.execute("DELETE FROM documents")
         cur.execute("DELETE FROM vendors")
     conn.commit()
