@@ -6,13 +6,17 @@
 -- How to load it:
 --   mysql -u root -p < backend/schema.sql
 --
--- WARNING: this file DROPS the two tables first, so running it again
+-- WARNING: this file DROPS the three tables first, so running it again
 -- wipes all vendor data. That is handy while developing; never run it
 -- against a database whose data you want to keep.
 --
--- Two tables:
+-- To add only the audit_log table to a database that already has data,
+-- use backend/add_audit_log.sql instead: it drops nothing.
+--
+-- Three tables:
 --   vendors    one row per vendor (soft-deleted rows stay in the table)
 --   documents  uploaded files; one vendor has many documents
+--   audit_log  one row per change (created, edited, deleted) to a vendor
 --
 -- Rule of thumb used below:
 --   * The BACKEND (FastAPI) is the main place where input is validated
@@ -33,8 +37,9 @@ CREATE DATABASE IF NOT EXISTS vendor_portal
 
 USE vendor_portal;
 
--- Drop the child table first: documents points at vendors, so MySQL
--- refuses to drop vendors while documents still references it.
+-- Drop the child tables first: documents and audit_log point at vendors,
+-- so MySQL refuses to drop vendors while they still reference it.
+DROP TABLE IF EXISTS audit_log;
 DROP TABLE IF EXISTS documents;
 DROP TABLE IF EXISTS vendors;
 
@@ -223,6 +228,52 @@ CREATE TABLE documents (
     -- decision, 2026-12-22; it overrides spec section 4).
     -- RESTRICT on update: vendor ids never change.
     CONSTRAINT fk_documents_vendor
+        FOREIGN KEY (vendor_id) REFERENCES vendors (id)
+        ON DELETE CASCADE
+        ON UPDATE RESTRICT
+) ENGINE = InnoDB;
+
+
+-- ---------------------------------------------------------------------
+-- audit_log
+-- ---------------------------------------------------------------------
+-- One row per change to a vendor: created, edited or deleted. Written
+-- by the backend in the SAME transaction as the change itself, so a
+-- change that is rolled back leaves no row, and a saved change always
+-- has one. Rows are only ever added, never edited.
+CREATE TABLE audit_log (
+    id            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+
+    -- The vendor that changed. Same type as vendors.id.
+    vendor_id     INT UNSIGNED  NOT NULL,
+
+    action        ENUM('CREATE', 'UPDATE', 'DELETE') NOT NULL,
+
+    -- Who made the change. There is no login yet, so every row is
+    -- 'admin' for now; the admin login (task T8c) will fill in the
+    -- real name.
+    changed_by    VARCHAR(100)  NOT NULL DEFAULT 'admin',
+
+    -- What an edit changed, as JSON, e.g.
+    --   {"fields": {"phone": {"old": "9876543210", "new": "9123456789"}},
+    --    "documents": {"PAN_CARD": "replaced"}}
+    -- NULL for CREATE and DELETE. JSON instead of one row per field:
+    -- one change stays one row, with no second table to join.
+    -- Never holds file paths.
+    changes       JSON          NULL,
+
+    changed_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+
+    -- The log page lists rows newest first (changed_at, then id).
+    KEY ix_audit_log_changed (changed_at, id),
+
+    -- Same rules as documents: ON DELETE CASCADE only fires if a vendor
+    -- row is HARD-deleted, which the app never does (soft delete keeps
+    -- the row, so its history stays). RESTRICT: vendor ids never change.
+    -- The foreign key gets its own index on vendor_id from MySQL.
+    CONSTRAINT fk_audit_log_vendor
         FOREIGN KEY (vendor_id) REFERENCES vendors (id)
         ON DELETE CASCADE
         ON UPDATE RESTRICT
