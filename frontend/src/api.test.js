@@ -8,6 +8,7 @@ import {
   createVendor,
   deleteVendor,
   documentUrl,
+  exportUrl,
   getVendor,
   listVendors,
   updateVendor,
@@ -46,6 +47,59 @@ describe('buildListUrl', () => {
 
   it('passes a bad page through as text, so the backend can reject it', () => {
     expect(buildListUrl({ page: 'abc' })).toBe('http://localhost:8000/vendors?page=abc')
+  })
+
+  it('keeps the params in the order page, search, category, status', () => {
+    expect(buildListUrl({ status: 'Active', category: 'IT', search: 'x', page: 3 })).toBe(
+      'http://localhost:8000/vendors?page=3&search=x&category=IT&status=Active',
+    )
+  })
+})
+
+describe('exportUrl', () => {
+  it('points at /vendors/export with no query string when nothing is given', () => {
+    expect(exportUrl()).toBe('http://localhost:8000/vendors/export')
+    expect(exportUrl({})).toBe('http://localhost:8000/vendors/export')
+  })
+
+  it('sends the search alone', () => {
+    expect(exportUrl({ search: 'acme' })).toBe('http://localhost:8000/vendors/export?search=acme')
+  })
+
+  it('sends the category alone', () => {
+    expect(exportUrl({ category: 'IT' })).toBe('http://localhost:8000/vendors/export?category=IT')
+  })
+
+  it('sends the status alone', () => {
+    expect(exportUrl({ status: 'Inactive' })).toBe('http://localhost:8000/vendors/export?status=Inactive')
+  })
+
+  it('sends search, category and status together', () => {
+    expect(exportUrl({ search: 'acme', category: 'IT', status: 'Active' })).toBe(
+      'http://localhost:8000/vendors/export?search=acme&category=IT&status=Active',
+    )
+  })
+
+  it('leaves out a search that is only spaces, and trims the rest', () => {
+    expect(exportUrl({ search: '   ' })).toBe('http://localhost:8000/vendors/export')
+    expect(exportUrl({ search: '  acme ' })).toBe('http://localhost:8000/vendors/export?search=acme')
+  })
+
+  it('leaves out empty, null and undefined values', () => {
+    expect(exportUrl({ search: '', category: null, status: undefined })).toBe('http://localhost:8000/vendors/export')
+  })
+
+  it('encodes special characters in the search', () => {
+    const url = new URL(exportUrl({ search: 'a&b c=d%#?' }))
+    expect(url.pathname).toBe('/vendors/export')
+    expect(url.search).not.toContain(' ')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ search: 'a&b c=d%#?' })
+  })
+
+  it('never sends a page, even when one is given', () => {
+    const url = exportUrl({ page: 2, search: 'acme' })
+    expect(url).toBe('http://localhost:8000/vendors/export?search=acme')
+    expect(url).not.toContain('page')
   })
 })
 
