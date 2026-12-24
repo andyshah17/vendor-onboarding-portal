@@ -47,7 +47,13 @@ a:hover {
 
 /* ---------- Layout ---------- */
 
+/* The title on the left, the section links after it; they wrap under
+   the title on a narrow screen. */
 .site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 2rem;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   padding: 0.75rem 1.5rem;
@@ -58,6 +64,31 @@ a:hover {
   font-size: 1.1rem;
   color: var(--text);
   text-decoration: none;
+}
+
+.site-nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.site-nav a {
+  color: var(--muted);
+  text-decoration: none;
+  /* Room for the underline below, so marking a link does not move it. */
+  padding-bottom: 0.15rem;
+  border-bottom: 2px solid transparent;
+}
+
+.site-nav a:hover {
+  color: var(--text);
+}
+
+/* The section the user is in. NavLink sets aria-current="page" on it;
+   styling that attribute (not only a class) keeps the look and what
+   screen readers announce in step. */
+.site-nav a[aria-current='page'] {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
 }
 
 .site-main {
@@ -596,4 +627,33 @@ a:hover {
   display: flex;
   gap: 0.75rem;
   margin-top: 0.75rem;
+}
+
+/* ---------- Audit log ---------- */
+
+/* The one-line explanation under the heading. */
+.page-intro {
+  margin: -0.75rem 0 1.25rem;
+  color: var(--muted);
+}
+
+/* The changes of an edit can be long (an address, a 100-character name)
+   and have no spaces, so this cell wraps like the name cell instead of
+   widening the table. */
+.vendor-table .changes-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 14rem;
+  max-width: 32rem;
+}
+
+.audit-table td {
+  vertical-align: top;
+}
+
+/* One change per line, without bullets. */
+.change-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
