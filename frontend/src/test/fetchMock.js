@@ -50,3 +50,20 @@ export function vendor(overrides = {}) {
     ...overrides,
   }
 }
+
+let nextAuditId = 1
+// One audit log entry as GET /audit-log returns it; override any field.
+// The default is a "Created" entry, which has no changes.
+export function auditEntry(overrides = {}) {
+  const id = overrides.id ?? nextAuditId++
+  return {
+    id,
+    vendor_id: 1,
+    vendor_name: 'Acme Traders',
+    action: 'CREATE',
+    changed_by: 'admin',
+    changed_at: '2026-12-24T10:15:30',
+    changes: null,
+    ...overrides,
+  }
+}

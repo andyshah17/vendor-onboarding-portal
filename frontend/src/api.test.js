@@ -10,10 +10,11 @@ import {
   documentUrl,
   exportUrl,
   getVendor,
+  listAuditLog,
   listVendors,
   updateVendor,
 } from './api'
-import { jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
+import { auditEntry, jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
 describe('buildListUrl', () => {
   it('uses the default backend address when VITE_API_URL is not set', () => {
@@ -575,5 +576,133 @@ describe('deleteVendor', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect(error.status).toBe(500)
     expect(error.message).toBe('The server had a problem (error 500). Please try again.')
+  })
+})
+
+describe('listAuditLog', () => {
+  // One page of the log with these entries (20 per page, like the backend).
+  function auditPage(items, options = {}) {
+    return listPage(items, { pageSize: 20, ...options })
+  }
+
+  // Calls listAuditLog with this body and returns the error it throws.
+  async function errorFor(body) {
+    mockFetch(() => Promise.resolve(jsonResponse(body)))
+    return listAuditLog().catch((e) => e)
+  }
+
+  it('asks GET /audit-log with the page and returns the parsed JSON', async () => {
+    const body = auditPage([auditEntry()])
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(body)))
+
+    await expect(listAuditLog(2)).resolves.toEqual(body)
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/audit-log?page=2')
+  })
+
+  it('leaves the page out of the URL when none is given', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse(auditPage([]))))
+    await listAuditLog('')
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/audit-log')
+  })
+
+  it('passes a bad page through as text and throws the 422 field message', async () => {
+    const fetchMock = mockFetch(() =>
+      Promise.resolve(jsonResponse({ errors: { page: 'Page must be a whole number of 1 or more.' } }, 422)),
+    )
+
+    const error = await listAuditLog('abc').catch((e) => e)
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/audit-log?page=abc')
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(422)
+    expect(error.fieldErrors).toEqual({ page: 'Page must be a whole number of 1 or more.' })
+  })
+
+  it('throws the friendly message when the server cannot be reached', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    const error = await listAuditLog().catch((e) => e)
+    expect(error.message).toBe(NETWORK_ERROR)
+  })
+
+  it('accepts an edit entry with field and document changes, and an empty GST number', async () => {
+    const changes = {
+      fields: {
+        phone: { old: '9876543210', new: '9123456789' },
+        gst_number: { old: null, new: '27ABCDE1234F1Z5' },
+      },
+      documents: { PAN_CARD: 'replaced', GST_CERTIFICATE: 'added' },
+    }
+    const body = auditPage([auditEntry({ action: 'UPDATE', changes })])
+    mockFetch(() => Promise.resolve(jsonResponse(body)))
+    await expect(listAuditLog()).resolves.toEqual(body)
+  })
+
+  it('accepts changes with only fields or only documents', async () => {
+    const body = auditPage([
+      auditEntry({ action: 'UPDATE', changes: { fields: { city: { old: 'Pune', new: 'Mumbai' } } } }),
+      auditEntry({ action: 'UPDATE', changes: { documents: { CANCELLED_CHEQUE: 'added' } } }),
+    ])
+    mockFetch(() => Promise.resolve(jsonResponse(body)))
+    await expect(listAuditLog()).resolves.toEqual(body)
+  })
+
+  it('rejects a body that is not a list answer', async () => {
+    for (const body of [null, [], { total: 1 }, { items: 'x' }]) {
+      expect((await errorFor(body)).message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects an entry whose id or vendor_id is not a whole number of 1 or more', async () => {
+    for (const field of ['id', 'vendor_id']) {
+      for (const value of ['5', 0, 1.5, null, 1e300]) {
+        const error = await errorFor(auditPage([auditEntry({ [field]: value })]))
+        expect(error.message).toBe(BAD_ANSWER_ERROR)
+      }
+    }
+  })
+
+  it('rejects an entry whose action is not CREATE, UPDATE or DELETE', async () => {
+    for (const action of ['create', 'RESTORE', '', null]) {
+      const error = await errorFor(auditPage([auditEntry({ action })]))
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects an entry whose vendor_name, changed_by or changed_at is not text', async () => {
+    for (const field of ['vendor_name', 'changed_by', 'changed_at']) {
+      for (const value of [null, 5, { text: 'x' }]) {
+        const error = await errorFor(auditPage([auditEntry({ [field]: value })]))
+        expect(error.message).toBe(BAD_ANSWER_ERROR)
+      }
+    }
+  })
+
+  it('rejects changes that are not an object, or missing (only null means none)', async () => {
+    for (const changes of ['text', 3, [], undefined]) {
+      const entry = auditEntry({ action: 'UPDATE' })
+      entry.changes = changes
+      const error = await errorFor(auditPage([entry]))
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects fields or documents in changes that are not objects', async () => {
+    for (const changes of [{ fields: [] }, { fields: null }, { documents: 'PAN_CARD' }, { documents: null }]) {
+      const error = await errorFor(auditPage([auditEntry({ action: 'UPDATE', changes })]))
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects a field change whose old or new value is not text or null', async () => {
+    for (const change of [null, 'x', { old: 5, new: 'a' }, { old: 'a', new: { x: 1 } }, { old: 'a' }]) {
+      const changes = { fields: { city: change } }
+      const error = await errorFor(auditPage([auditEntry({ action: 'UPDATE', changes })]))
+      expect(error.message).toBe(BAD_ANSWER_ERROR)
+    }
+  })
+
+  it('rejects a document change that is not text', async () => {
+    const changes = { documents: { PAN_CARD: { what: 'replaced' } } }
+    const error = await errorFor(auditPage([auditEntry({ action: 'UPDATE', changes })]))
+    expect(error.message).toBe(BAD_ANSWER_ERROR)
   })
 })
