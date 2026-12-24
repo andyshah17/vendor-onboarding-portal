@@ -104,6 +104,74 @@ function isCount(value) {
   return Number.isInteger(value) && value >= 0
 }
 
+/**
+ * One page of the audit log: GET /audit-log?page=.
+ * Resolves to {items, page, page_size, total, total_pages}, the same shape
+ * as listVendors, with 20 entries per page, newest first. Each item:
+ *   {id, vendor_id, vendor_name, action, changed_by, changed_at, changes}
+ * page is passed through as text, like the vendor list: the backend
+ * answers "abc" or "0" with its own 422 message.
+ * Throws ApiError (see above) on any failure, including a body of the
+ * wrong shape.
+ */
+export async function listAuditLog(page) {
+  const body = await getJson(urlWithQuery('/audit-log', { page }))
+  if (!isListBody(body) || !body.items.every(isAuditItem)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
+  return body
+}
+
+// The three actions the audit_log table can hold (its ENUM in schema.sql).
+const AUDIT_ACTIONS = ['CREATE', 'UPDATE', 'DELETE']
+
+// Everything the audit log page reads from an item, checked so a bad
+// answer shows a message instead of crashing the page: ids build the
+// vendor link and the row key, the action picks the word shown, and the
+// texts are put on screen (React cannot show an object as text).
+function isAuditItem(item) {
+  return (
+    Number.isSafeInteger(item.id) &&
+    item.id >= 1 &&
+    Number.isSafeInteger(item.vendor_id) &&
+    item.vendor_id >= 1 &&
+    typeof item.vendor_name === 'string' &&
+    AUDIT_ACTIONS.includes(item.action) &&
+    typeof item.changed_by === 'string' &&
+    typeof item.changed_at === 'string' &&
+    (item.changes === null || isAuditChanges(item.changes))
+  )
+}
+
+// What an edit changed, as backend/app/audit.py writes it:
+//   {"fields": {column: {"old": ..., "new": ...}},
+//    "documents": {doc_type: "added" | "replaced" | "removed"}}
+// Either key may be missing. Each old/new is text or null (an empty
+// GST number); each document change is text.
+function isAuditChanges(changes) {
+  if (!isPlainObject(changes)) return false
+  const { fields, documents } = changes
+  if (fields !== undefined) {
+    if (!isPlainObject(fields)) return false
+    const fieldsOk = Object.values(fields).every(
+      (change) => isPlainObject(change) && isTextOrNull(change.old) && isTextOrNull(change.new),
+    )
+    if (!fieldsOk) return false
+  }
+  if (documents !== undefined) {
+    if (!isPlainObject(documents)) return false
+    if (!Object.values(documents).every((what) => typeof what === 'string')) return false
+  }
+  return true
+}
+
+// An object like {a: 1}: not null, not a list.
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isTextOrNull(value) {
+  return value === null || typeof value === 'string'
+}
+
 // The text fields and file fields of the vendor form, as the backend's
 // vendor_form() in main.py names them.
 export const VENDOR_TEXT_FIELDS = [

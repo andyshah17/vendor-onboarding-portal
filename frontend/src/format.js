@@ -23,6 +23,26 @@ export function formatDate(value) {
   return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+/**
+ * "2026-12-24T10:15:30" -> "24 Dec 2026, 10:15".
+ *
+ * For the audit log, where the time of a change matters, not only its
+ * day. Like formatDate, the hours and minutes are read straight from the
+ * text (no time-zone guessing), in the 24-hour form the server sends.
+ * Seconds are left out to keep the column short. Anything unexpected,
+ * including a bad date or time, is shown as it came.
+ */
+export function formatDateTime(value) {
+  const date = formatDate(value)
+  const time = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})/.exec(value || '')
+  // formatDate gave the text back unchanged: the date part is bad.
+  if (!time || date === value) return date
+  const hours = Number(time[1])
+  const minutes = Number(time[2])
+  if (hours > 23 || minutes > 59) return value
+  return `${date}, ${time[1]}:${time[2]}`
+}
+
 // Days in a month (month 1-12). February has 29 in a leap year: every 4th
 // year, except whole centuries, except every 400th (2000 was, 2100 is not).
 function daysInMonth(year, month) {

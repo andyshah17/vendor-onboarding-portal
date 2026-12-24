@@ -1,5 +1,6 @@
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import ErrorBoundary from './ErrorBoundary'
+import AuditLogPage from './pages/AuditLogPage'
 import VendorCreatePage from './pages/VendorCreatePage'
 import VendorDetailPage from './pages/VendorDetailPage'
 import VendorEditPage from './pages/VendorEditPage'
@@ -25,9 +26,24 @@ export function AppRoutes() {
         <Route path="/vendors/new" element={<VendorCreatePage />} />
         <Route path="/vendors/:id" element={<VendorDetailPage />} />
         <Route path="/vendors/:id/edit" element={<VendorEditPage />} />
+        <Route path="/audit-log" element={<AuditLogPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </ErrorBoundary>
+  )
+}
+
+// The links to the app's two sections. NavLink is a Link that knows
+// when it points at the current page: it then adds the "active" class
+// and aria-current="page" (which screen readers announce), so the CSS
+// can mark it. "/vendors" stays marked on /vendors/new, /vendors/12 and
+// so on, since those are all part of the vendors section.
+export function SiteNav() {
+  return (
+    <nav className="site-nav" aria-label="Main">
+      <NavLink to="/vendors">Vendors</NavLink>
+      <NavLink to="/audit-log">Audit log</NavLink>
+    </nav>
   )
 }
 
@@ -39,6 +55,7 @@ export default function App() {
         <Link to="/vendors" className="site-title">
           Vendor Onboarding Portal
         </Link>
+        <SiteNav />
       </header>
       <main className="site-main">
         <AppRoutes />

@@ -3,25 +3,11 @@ import { Link } from 'react-router-dom'
 import { documentUrl } from '../api'
 import { CATEGORIES, STATUSES } from '../choices'
 import { formatDate } from '../format'
+import { FIELD_LABELS } from '../labels'
 import { cleanText, gstEntered, validateEditFiles, validateFiles, validateVendor } from '../validation'
 
-// Every field, in the order it appears on screen. Used to find "the first
+// Every field in screen order (see labels.js). Used to find "the first
 // field with an error" and to order the error summary.
-const FIELD_LABELS = {
-  name: 'Vendor name',
-  email: 'Email',
-  phone: 'Phone',
-  pan_number: 'PAN number',
-  gst_number: 'GST number',
-  category: 'Category',
-  address: 'Address',
-  city: 'City',
-  pincode: 'Pincode',
-  status: 'Status',
-  pan_card: 'PAN card copy',
-  gst_certificate: 'GST certificate',
-  cancelled_cheque: 'Cancelled cheque',
-}
 const FIELD_ORDER = Object.keys(FIELD_LABELS)
 
 // The starting values of a new vendor; initialValues are laid over them.

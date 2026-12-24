@@ -14,6 +14,7 @@ Built as an internship assignment (21–23 December 2026) by Angad, with a team 
 - [x] **Edit** a vendor, and replace or add documents
 - [x] **Delete** a vendor (soft delete) after a confirmation
 - [x] **Export** the vendors shown (with their search and filters) to a CSV file that opens in Excel
+- [x] **Audit log**: every vendor created, edited or deleted, with who, when and what changed (old → new)
 - [x] **Validation** in the browser and on the server, with an error next to each field
 - [x] **Files**: PDF, JPG or PNG only (checked by content, not by name), 2 MB at most, renamed to `vendorId_docType_timestamp.ext`
 
@@ -32,19 +33,22 @@ No UI library and no TypeScript, on purpose: the code should be easy to read and
 ```
 backend/
   schema.sql            the database (source of truth)
+  add_audit_log.sql     adds the audit_log table to an existing database
   app/
     main.py             the HTTP routes
     vendors.py          create, list, read, edit, delete
     validation.py       cleans and checks vendor input
     files.py            file type and size checks, naming, saving
+    audit.py            the audit log: what changed, writing and reading it
   tests/                pytest tests
   postman/              Postman collection for every endpoint
 frontend/
   src/
     api.js              every call to the backend
     validation.js       the browser copy of validation.py
-    components/         VendorForm (create and edit), StatusBadge
-    pages/              list, create, detail and edit pages
+    labels.js           the names shown for fields and document types
+    components/         VendorForm (create and edit), StatusBadge, Pagination
+    pages/              list, create, detail, edit and audit log pages
 docs/
   er-diagram.md         database design (also .png and .svg)
   flowchart.html        every flow and rule; open it in a browser
@@ -66,7 +70,7 @@ cd vendor-onboarding-portal
 
 ### 2. Create the database
 
-> **Warning:** `schema.sql` drops both tables before creating them. Running it again erases all vendor data.
+> **Warning:** `schema.sql` drops its tables before creating them. Running it again erases all vendor data.
 
 ```powershell
 cmd /c "mysql -u root -p < backend\schema.sql"
@@ -82,7 +86,13 @@ cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < bac
 
 Or open **MySQL 8.0 Command Line Client** from the Start menu and run `SOURCE C:/path/to/vendor-onboarding-portal/backend/schema.sql;` (forward slashes).
 
-This creates the `vendor_portal` database with the tables `vendors` and `documents`.
+This creates the `vendor_portal` database with the tables `vendors`, `documents` and `audit_log`.
+
+> **Already have a database from before the audit log (24 Dec 2026)?** Don't re-run `schema.sql`. Add only the new table, as root; this drops nothing:
+>
+> ```powershell
+> cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < backend\add_audit_log.sql'
+> ```
 
 Then, in the MySQL command line client (as root), create a login for the app and a database for the tests. Pick your own password:
 
@@ -146,6 +156,7 @@ More detail: [`backend/README.md`](backend/README.md) and [`frontend/README.md`]
 | `POST /vendors` | Register a vendor with its documents (multipart form) |
 | `GET /vendors?page=&search=&category=&status=` | The vendor list |
 | `GET /vendors/export?search=&category=&status=` | Every matching vendor as a `vendors.csv` download |
+| `GET /audit-log?page=` | The audit log, 20 per page, newest first |
 | `GET /vendors/{id}` | One vendor with its documents |
 | `PUT /vendors/{id}` | Edit a vendor: every field, plus any documents to replace or add |
 | `DELETE /vendors/{id}` | Soft delete (204, no body) |

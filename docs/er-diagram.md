@@ -3,11 +3,12 @@
 Database design for the Vendor Onboarding Portal, drawn from [`backend/schema.sql`](../backend/schema.sql).
 If the two ever disagree, `schema.sql` is the truth and this page needs updating.
 
-Static exports of the same diagram: [PNG](er-diagram.png) · [SVG](er-diagram.svg)
+Static exports of the diagram: [PNG](er-diagram.png) · [SVG](er-diagram.svg). They do not show the `audit_log` table yet (added 2026-12-24); regenerate them with the commands at the end of this page.
 
 ```mermaid
 erDiagram
     vendors ||--o{ documents : "owns (0 to 3)"
+    vendors ||--o{ audit_log : "has history"
 
     vendors {
         INT_UNSIGNED id PK "AUTO_INCREMENT"
@@ -34,6 +35,15 @@ erDiagram
         VARCHAR(255) file_path UK "NOT NULL, unique on its own, relative to uploads folder"
         DATETIME uploaded_at "NOT NULL, default CURRENT_TIMESTAMP"
     }
+
+    audit_log {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED vendor_id FK "NOT NULL, refs vendors.id, CASCADE"
+        ENUM action "NOT NULL: CREATE, UPDATE, DELETE"
+        VARCHAR(100) changed_by "NOT NULL, default admin (until login)"
+        JSON changes "NULL; for an edit: changed fields old/new, documents"
+        DATETIME changed_at "NOT NULL, default CURRENT_TIMESTAMP"
+    }
 ```
 
 ## How to read it
@@ -56,6 +66,9 @@ erDiagram
 | documents | `uq_documents_vendor_type` | `vendor_id, doc_type` | One file per document type per vendor, so at most 3 documents per vendor |
 | documents | `uq_documents_file_path` | `file_path` | Two rows never point at the same file |
 | documents | `fk_documents_vendor` | `vendor_id` → `vendors.id` | `ON DELETE CASCADE`, `ON UPDATE RESTRICT` |
+| audit_log | `PRIMARY KEY` | `id` | One row per change |
+| audit_log | `ix_audit_log_changed` (plain index) | `changed_at, id` | Speeds up the newest-first log page |
+| audit_log | `fk_audit_log_vendor` | `vendor_id` → `vendors.id` | `ON DELETE CASCADE`, `ON UPDATE RESTRICT` |
 
 The CHECK constraints (name length, phone, PAN, GSTIN, pincode, email shape, non-blank address/city, soft-delete consistency) are listed and explained in `schema.sql`.
 
@@ -64,6 +77,13 @@ The CHECK constraints (name length, phone, PAN, GSTIN, pincode, email shape, non
 - A vendor can have 0 to 3 document rows: `PAN_CARD`, `GST_CERTIFICATE`, `CANCELLED_CHEQUE`, at most one of each.
 - The diagram shows "zero or more" because that is all the database enforces. "Every vendor has a PAN card" and "a GST number needs a GST certificate" are backend rules (the database cannot check a rule across two tables).
 - Soft-deleting a vendor keeps the `vendors` row. The vendor's document rows and files are kept too, but no longer served. `ON DELETE CASCADE` only fires if a vendor row is ever hard-deleted.
+
+## Relationship: vendors 1 to many audit_log rows
+
+- Every change to a vendor adds one row: `CREATE` when it is registered, `UPDATE` for an edit that changed something, `DELETE` for a soft delete.
+- The row is written in the same transaction as the change, so a failed change leaves no row.
+- `changes` holds, for an edit, only the fields that changed (old and new value) and the documents added, replaced or removed. It never holds file paths.
+- Soft delete keeps the vendor row, so its history stays. Vendors registered before the table existed have no `CREATE` row.
 
 ## Regenerating the PNG and SVG
 

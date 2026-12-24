@@ -54,7 +54,7 @@ Vendor Onboarding Portal, an internship assignment. An admin registers vendors, 
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c), edit (T6d), delete (T6f) and the Export CSV link (T8a) done; no UI library, no TypeScript (decided 2026-12-22) |
+| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c), edit (T6d), delete (T6f) the Export CSV link (T8a) and the audit log page (T8b) done; no UI library, no TypeScript (decided 2026-12-22) |
 | Backend | Python, **FastAPI** | approved by my mentor; keep core logic framework-neutral |
 | Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
 
@@ -64,14 +64,17 @@ My machine is **Windows**. Give PowerShell/cmd commands, not only bash.
 
 ```
 backend/
-  schema.sql              MySQL schema (vendors, documents)
+  schema.sql              MySQL schema (vendors, documents, audit_log)
+  add_audit_log.sql       adds only audit_log to an existing database (drops nothing)
+  app/audit.py            audit log: what an edit changed, write a row, list the log
   app/validation.py       sanitize + validate vendor input (plain Python)
   tests/test_validation.py  pytest tests for validation.py
   pytest.ini, requirements-dev.txt
 frontend/
   src/api.js              all calls to the backend; checks every answer's shape
   src/pages/              one component per page (VendorListPage.jsx, ...)
-  src/components/         shared pieces (VendorForm.jsx for create and edit, StatusBadge.jsx)
+  src/components/         shared pieces (VendorForm.jsx for create and edit, StatusBadge.jsx, Pagination.jsx)
+  src/labels.js           field and document names, shared by the form, detail page and audit log
   src/validation.js       copy of backend validation.py, same rules and messages; keep in sync
   src/ErrorBoundary.jsx   shows a message instead of a blank page on a render crash
 .claude/agents/           role agents (scrum-master, backend-dev, frontend-dev, qa-tester)
@@ -171,6 +174,12 @@ npm run lint       # oxlint
 - Search is "contains" and ignores case **and accents** (`cafe` finds "Café"), from the `utf8mb4_0900_ai_ci` collation. Decided 2026-12-22: keep it. `%`, `_` and `\` in a search match literally.
 - Errors: a bad `page`, `category`, `status` or a search over 100 characters is a 422 field error; a page past the end returns `items: []`. A missing or deleted vendor or document is 404 `{"error": "... not found."}`.
 
+**Audit log** (T8b, decided 2026-12-24)
+- One Audit log page for all vendors (deletes included), not a per-vendor history.
+- Create, edit and delete write their row in the same transaction as the change. An edit logs only the fields that changed (old and new) and the documents added, replaced or removed; an edit that changes nothing writes no row. Never file paths.
+- "Who" is `admin` until the admin login (T8c).
+- The page lists changes in form order (MySQL re-sorts JSON keys).
+
 **Backend design**
 - Insert the vendor inside a transaction **before** saving files (the filename needs the vendor id: `vendorId_docType_timestamp.ext`). On failure: roll back and delete any newly written files.
 - When replacing a document, delete the old file **only after** the commit succeeds.
@@ -211,4 +220,4 @@ Edit page: `validateEditFiles` in `validation.js` copies `check_edit_files` in `
 Detail page: only all-digit ids are sent to the server; anything else shows "Vendor not found" without a request. "Vendor created." shows once and is cleared from the history entry (decided 2026-12-23).
 `frontend/src/validation.js` is a hand-made copy of `validation.py`: if a rule or message changes in one, change the other and its tests. One accepted exception (decided 2026-12-23, T6e): the `<script>`/`<style>` matcher uses JavaScript's own case and space rules, so crafted input with rare Unicode (İ ı ſ, non-English letters or digits right after the tag name, rare spaces before `>`) can be cleaned differently in the browser; the server stays the final check.
 T7 (README, `frontend/README.md`, the discussion doc, `docs/demo-script.md`) in the T7 PR. Next: I take the 7 screenshots (names in `docs/demo-script.md`) for a small follow-up PR, and practise the demo. See `docs/board.md`.
-Bonus: T8a (CSV export) in PR; order T8a → T8b audit log → T8c login → T8d import (waits on the mentor question). CSV only, no Excel (decided 2026-12-24).
+Bonus: T8a (CSV export) merged (PR 21). T8b (audit log) in PR; after merging, run `backend/add_audit_log.sql` as root on `vendor_portal` (the app's create, edit and delete fail until the table exists). Follow-up after T8b: the same `Object.hasOwn` label fix in the VendorForm error summary. Bonus order T8a → T8b audit log → T8c login → T8d import (waits on the mentor question). CSV only, no Excel (decided 2026-12-24).

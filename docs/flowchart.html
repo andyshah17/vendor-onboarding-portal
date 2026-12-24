@@ -166,10 +166,10 @@ svg text{font:13px Inter,system-ui,sans-serif}
 </div></section>
 
 <section id="database"><div class="wrap">
-  <h2>Database: one vendor has many documents</h2>
+  <h2>Database: one vendor has many documents and a history of changes</h2>
   <figure>
-    <div class="dia scroll"><div style="min-width:720px"><svg id="d-er" role="img" aria-label="Entity relationship diagram: vendors table with id, name, email unique, phone, pan_number unique, gst_number unique, category, address, city, pincode, status, is_deleted, deleted_at, created_at, updated_at; documents table with id, vendor_id foreign key, doc_type, file_path unique, uploaded_at; one vendor to many documents."></svg></div></div>
-    <figcaption><code>backend/schema.sql</code> is the source of truth; if this drawing disagrees with it, the schema wins. <code>is_deleted</code> and <code>deleted_at</code> support soft delete. The address (255) and city (100) lengths are not in the spec; the mentor approved them.</figcaption>
+    <div class="dia scroll"><div style="min-width:720px"><svg id="d-er" role="img" aria-label="Entity relationship diagram: vendors table with id, name, email unique, phone, pan_number unique, gst_number unique, category, address, city, pincode, status, is_deleted, deleted_at, created_at, updated_at; documents table with id, vendor_id foreign key, doc_type, file_path unique, uploaded_at; audit_log table with id, vendor_id foreign key, action, changed_by, changes, changed_at; one vendor to many documents and to many audit_log rows."></svg></div></div>
+    <figcaption><code>backend/schema.sql</code> is the source of truth; if this drawing disagrees with it, the schema wins. <code>is_deleted</code> and <code>deleted_at</code> support soft delete. The address (255) and city (100) lengths are not in the spec; the mentor approved them. <code>audit_log</code> (bonus, added 2026-12-24) gets one row for every create, saved edit and delete, written in the same transaction as the change, so a failed change leaves no row. For an edit, <code>changes</code> holds only the fields that changed (old and new value) and the documents added, replaced or removed, never file paths. <code>changed_by</code> is "admin" until the admin login exists.</figcaption>
   </figure>
 </div></section>
 
@@ -445,12 +445,14 @@ render('d-files',1090,480,[
 /* ER diagram */
 {
   const svg=document.getElementById('d-er');
-  const W=1070,H=480;svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  const W=1070,H=600;svg.setAttribute('viewBox','0 0 '+W+' '+H);
   const tables=[
     {name:'vendors',x:30,y:20,w:430,rows:[
       ['id','INT UNSIGNED, auto','PK'],['name','VARCHAR(100)',''],['email','VARCHAR(254)','UNIQUE'],['phone','CHAR(10)',''],['pan_number','CHAR(10)','UNIQUE'],['gst_number','CHAR(15), can be empty','UNIQUE'],['category','ENUM(4 categories)',''],['address','VARCHAR(255)',''],['city','VARCHAR(100)',''],['pincode','CHAR(6)',''],['status','ENUM(Active, Inactive)',''],['is_deleted','TINYINT(1), default 0',''],['deleted_at','DATETIME, can be empty',''],['created_at','DATETIME, set by system',''],['updated_at','DATETIME, set on change','']]},
     {name:'documents',x:610,y:20,w:430,rows:[
-      ['id','INT UNSIGNED, auto','PK'],['vendor_id','INT UNSIGNED','FK'],['doc_type','ENUM(3 document types)',''],['file_path','VARCHAR(255)','UNIQUE'],['uploaded_at','DATETIME, set by system','']]}
+      ['id','INT UNSIGNED, auto','PK'],['vendor_id','INT UNSIGNED','FK'],['doc_type','ENUM(3 document types)',''],['file_path','VARCHAR(255)','UNIQUE'],['uploaded_at','DATETIME, set by system','']]},
+    {name:'audit_log',x:610,y:220,w:430,rows:[
+      ['id','INT UNSIGNED, auto','PK'],['vendor_id','INT UNSIGNED','FK'],['action','ENUM(CREATE, UPDATE, DELETE)',''],['changed_by','VARCHAR(100), default admin',''],['changes','JSON, can be empty',''],['changed_at','DATETIME, set by system','']]}
   ];
   const RH=26,HH=36;let o='';
   tables.forEach(t=>{
@@ -472,10 +474,17 @@ render('d-files',1090,480,[
   o+='<line class="er-l" x1="592" y1="'+y2+'" x2="610" y2="'+(y2-9)+'"/><line class="er-l" x1="592" y1="'+y2+'" x2="610" y2="'+(y2+9)+'"/><line class="er-l" x1="588" x2="588" y1="'+(y2-8)+'" y2="'+(y2+8)+'"/>';
   o+='<text class="er-t" x="480" y="'+(y1-8)+'" style="font-weight:700">1</text>';
   o+='<text class="er-t" x="540" y="'+(y2+22)+'" style="font-weight:700">many</text>';
-  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+28)+'">Rule: UNIQUE (vendor_id, doc_type),</text>';
-  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+46)+'">one file per document type (decision 4).</text>';
-  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+76)+'">Deleting a vendor never DELETEs the vendors row;</text>';
-  o+='<text class="er-s" x="610" y="'+(20+HH+8*RH+94)+'">it sets is_deleted = 1 and keeps its documents.</text>';
+  // Second line: vendors.id to audit_log.vendor_id (one to many).
+  const y3=220+HH+RH+13;
+  o+='<polyline class="er-l" points="474,'+y1+' 515,'+y1+' 515,'+y3+' 610,'+y3+'"/>';
+  o+='<line class="er-l" x1="592" y1="'+y3+'" x2="610" y2="'+(y3-9)+'"/><line class="er-l" x1="592" y1="'+y3+'" x2="610" y2="'+(y3+9)+'"/><line class="er-l" x1="588" x2="588" y1="'+(y3-8)+'" y2="'+(y3+8)+'"/>';
+  o+='<text class="er-t" x="540" y="'+(y3+22)+'" style="font-weight:700">many</text>';
+  // Notes under the audit_log table.
+  const NB=220+HH+6*RH;
+  o+='<text class="er-s" x="610" y="'+(NB+28)+'">documents rule: UNIQUE (vendor_id, doc_type),</text>';
+  o+='<text class="er-s" x="610" y="'+(NB+46)+'">one file per document type (decision 4).</text>';
+  o+='<text class="er-s" x="610" y="'+(NB+76)+'">Deleting a vendor never DELETEs the vendors row;</text>';
+  o+='<text class="er-s" x="610" y="'+(NB+94)+'">it sets is_deleted = 1 and keeps its documents and history.</text>';
   svg.innerHTML=o;
 }
 
@@ -537,7 +546,7 @@ const O=[
  ['','Update: edit fields, replace and add documents, the GST rule on update, old-file cleanup.'],
  ['','Soft delete with the confirm dialog. Files are kept.'],
  ['','Deliverables: Postman collection, README with setup steps and screenshots, the 5 to 10 minute demo. Commit regularly throughout, not once at the end.'],
- ['bonus','Bonus, only once everything above works: admin login, CSV export, audit log, then CSV import (the hardest bonus).']
+ ['bonus','Bonus, only once everything above works, in the order chosen on 2026-12-24: CSV export, audit log, admin login, then CSV import (the hardest bonus; it waits on a mentor question about PAN cards).']
 ];
 document.getElementById('olist').innerHTML=O.map((s,i)=>'<li class="'+s[0]+'"><span class="n">'+(i+1)+'</span><span>'+esc(s[1])+'</span></li>').join('');
 }

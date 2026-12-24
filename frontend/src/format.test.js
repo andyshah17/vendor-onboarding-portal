@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pickChoice, CATEGORIES } from './choices'
-import { countVendors, formatDate } from './format'
+import { countVendors, formatDate, formatDateTime } from './format'
 
 describe('formatDate', () => {
   it('shows the date only, readable', () => {
@@ -54,5 +54,27 @@ describe('pickChoice', () => {
   it('returns "" for an unknown or empty value', () => {
     expect(pickChoice('Food', CATEGORIES)).toBe('')
     expect(pickChoice('', CATEGORIES)).toBe('')
+  })
+})
+
+describe('formatDateTime', () => {
+  it('shows the date and the hours and minutes, without seconds', () => {
+    expect(formatDateTime('2026-12-24T10:15:30')).toBe('24 Dec 2026, 10:15')
+  })
+
+  it('keeps the day and the hour for a late-night time (no time-zone shift)', () => {
+    expect(formatDateTime('2026-01-01T23:59:59')).toBe('1 Jan 2026, 23:59')
+  })
+
+  it('shows a date with no time as the date only', () => {
+    expect(formatDateTime('2026-12-24')).toBe('24 Dec 2026')
+  })
+
+  it('shows unexpected text, a bad date or a bad time as it came', () => {
+    expect(formatDateTime('yesterday')).toBe('yesterday')
+    expect(formatDateTime(null)).toBe('')
+    expect(formatDateTime('2026-02-30T10:00:00')).toBe('2026-02-30T10:00:00')
+    expect(formatDateTime('2026-12-24T25:00:00')).toBe('2026-12-24T25:00:00')
+    expect(formatDateTime('2026-12-24T10:60:00')).toBe('2026-12-24T10:60:00')
   })
 })

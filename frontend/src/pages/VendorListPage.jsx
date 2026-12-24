@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { exportUrl, listVendors } from '../api'
 import { CATEGORIES, STATUSES, pickChoice } from '../choices'
+import Pagination from '../components/Pagination'
 import StatusBadge from '../components/StatusBadge'
 import { countVendors, formatDate } from '../format'
 
@@ -417,24 +418,7 @@ function ListBody({ result, loading, hasFilters, onClearFilters, onPageChange, f
         </table>
       </div>
 
-      {typeof page === 'number' && typeof totalPages === 'number' && totalPages > 0 && (
-        <nav className="pagination" aria-label="Pagination">
-          <button type="button" className="button" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-            Prev
-          </button>
-          <span>
-            Page {page} of {totalPages}
-          </span>
-          <button
-            type="button"
-            className="button"
-            disabled={page >= totalPages}
-            onClick={() => onPageChange(page + 1)}
-          >
-            Next
-          </button>
-        </nav>
-      )}
+      <Pagination page={page} totalPages={totalPages} onPageChange={onPageChange} />
     </div>
   )
 }

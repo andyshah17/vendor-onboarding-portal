@@ -25,6 +25,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
+from app.audit import list_audit_log
 from app.config import Settings, load_settings
 from app.db import get_connection
 from app.files import MAX_FILE_SIZE
@@ -283,6 +284,19 @@ def delete_vendor_route(vendor_id: str, conn=Depends(get_db)):
     if vid is None or not soft_delete_vendor(conn, vid):
         return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
     return Response(status_code=204)
+
+
+@app.get("/audit-log")
+def audit_log_route(page: str | None = None, conn=Depends(get_db)):
+    """One page of the audit log (20 per page, newest first).
+
+    The page is checked by the vendor list's own check, so a bad page
+    gets the same 422 message as GET /vendors.
+    """
+    clean, errors = validate_list_params({"page": page})
+    if errors:
+        return JSONResponse(status_code=422, content={"errors": errors})
+    return list_audit_log(conn, clean["page"])
 
 
 # Values of ?download= that mean "save it" rather than "show it".
