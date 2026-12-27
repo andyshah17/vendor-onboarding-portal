@@ -73,6 +73,29 @@ def test_record_does_not_commit(db, make_conn, upload_dir):
     assert len(audit_rows(db)) == rows_before
 
 
+def test_record_writes_the_given_changed_by(db, make_conn, upload_dir):
+    v = make_vendor(make_conn, upload_dir)
+    conn = make_conn()
+    record(conn, v["id"], "DELETE", changed_by="Angad")
+    conn.commit()
+    assert audit_rows(db)[-1]["changed_by"] == "Angad"
+
+
+def test_create_edit_and_delete_pass_changed_by_to_the_log(db, make_conn, upload_dir):
+    vendor, errors = create_vendor(make_conn(), valid_data(), {"pan_card": PDF},
+                                   upload_dir, now=NOW, changed_by="first.admin")
+    assert errors == {}
+    _, errors = update_vendor(make_conn(), vendor["id"], valid_data(city="Mumbai"), {},
+                              upload_dir, now=LATER, changed_by="second.admin")
+    assert errors == {}
+    assert soft_delete_vendor(make_conn(), vendor["id"], changed_by="third.admin") is True
+    assert [(r["action"], r["changed_by"]) for r in audit_rows(db)] == [
+        ("CREATE", "first.admin"),
+        ("UPDATE", "second.admin"),
+        ("DELETE", "third.admin"),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Create
 # ---------------------------------------------------------------------------
@@ -283,7 +306,7 @@ def test_delete_that_fails_before_the_commit_leaves_no_row(
         db, make_conn, upload_dir, monkeypatch):
     v = make_vendor(make_conn, upload_dir)
 
-    def fail_record(conn, vendor_id, action, changes=None):
+    def fail_record(conn, vendor_id, action, changes=None, changed_by=None):
         raise pymysql.err.OperationalError(2013, "simulated lost connection")
 
     monkeypatch.setattr(vendors, "record", fail_record)

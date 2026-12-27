@@ -572,6 +572,7 @@ def create_vendor(
     files: dict[str, bytes | None],
     upload_dir: Path,
     now: datetime | None = None,
+    changed_by: str | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, str]]:
     """Validate and save one new vendor with its documents.
 
@@ -581,6 +582,8 @@ def create_vendor(
         files:      {"pan_card": bytes, ...}; None or missing = not uploaded.
         upload_dir: folder the files are saved in.
         now:        timestamp for the file names (tests pass a fixed one).
+        changed_by: the signed-in admin, for the audit log (None = the
+                    database default, "admin").
 
     Returns:
         (vendor, {})    - saved; vendor as returned by get_vendor().
@@ -591,12 +594,12 @@ def create_vendor(
         timeout is first retried once (see _retry_on_lock_error).
     """
     return _retry_on_lock_error(
-        conn, lambda: _create_attempt(conn, data, files, upload_dir, now)
+        conn, lambda: _create_attempt(conn, data, files, upload_dir, now, changed_by)
     )
 
 
 def _create_attempt(
-    conn, data, files, upload_dir, now
+    conn, data, files, upload_dir, now, changed_by
 ) -> tuple[dict[str, Any] | None, dict[str, str]]:
     """One try of create_vendor, up to and including the commit.
 
@@ -630,7 +633,7 @@ def _create_attempt(
                     (vendor_id, doc_type, name),
                 )
         # Same transaction: a rollback (or retry) takes the log row with it.
-        record(conn, vendor_id, "CREATE")
+        record(conn, vendor_id, "CREATE", changed_by=changed_by)
         # Read it back BEFORE the commit (see _read_back).
         vendor = _read_back(conn, vendor_id)
         conn.commit()
@@ -797,6 +800,7 @@ def update_vendor(
     files: dict[str, bytes | None],
     upload_dir: Path,
     now: datetime | None = None,
+    changed_by: str | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, str]]:
     """Full update of one vendor: every field, plus any documents sent.
 
@@ -831,7 +835,7 @@ def update_vendor(
     _retry_on_lock_error); step 4 runs once, after the commit.
     """
     vendor, to_delete, errors = _retry_on_lock_error(
-        conn, lambda: _update_attempt(conn, vendor_id, data, files, upload_dir, now)
+        conn, lambda: _update_attempt(conn, vendor_id, data, files, upload_dir, now, changed_by)
     )
     if errors:
         return None, errors
@@ -851,7 +855,7 @@ def update_vendor(
 
 
 def _update_attempt(
-    conn, vendor_id, data, files, upload_dir, now
+    conn, vendor_id, data, files, upload_dir, now, changed_by
 ) -> tuple[dict[str, Any] | None, list[str], dict[str, str]]:
     """One try of update_vendor, steps 1-3 (up to and including the commit).
 
@@ -948,7 +952,7 @@ def _update_attempt(
         # nothing (same values, no files) writes no row.
         changes = vendor_changes(current, clean, documents)
         if changes is not None:
-            record(conn, vendor_id, "UPDATE", changes)
+            record(conn, vendor_id, "UPDATE", changes, changed_by=changed_by)
         vendor = _read_back(conn, vendor_id)
         conn.commit()
     except Exception as exc:
@@ -965,7 +969,7 @@ def _update_attempt(
 # Delete
 # ---------------------------------------------------------------------------
 
-def soft_delete_vendor(conn, vendor_id: int) -> bool:
+def soft_delete_vendor(conn, vendor_id: int, changed_by: str | None = None) -> bool:
     """Soft-delete one vendor. True if it was deleted now, False if it is
     missing or was already deleted (the route answers 404 for both).
 
@@ -975,7 +979,8 @@ def soft_delete_vendor(conn, vendor_id: int) -> bool:
     when the same vendor is deleted twice.
 
     The audit log row is written in the same transaction, and only when
-    a vendor was really deleted now (not for a missing one).
+    a vendor was really deleted now (not for a missing one). changed_by
+    is the signed-in admin, as in create_vendor.
     """
     try:
         with conn.cursor() as cur:
@@ -985,7 +990,7 @@ def soft_delete_vendor(conn, vendor_id: int) -> bool:
                 (vendor_id,),
             )
         if changed == 1:
-            record(conn, vendor_id, "DELETE")
+            record(conn, vendor_id, "DELETE", changed_by=changed_by)
         conn.commit()
     except Exception:
         # Neither the delete nor its log row may be saved alone.
