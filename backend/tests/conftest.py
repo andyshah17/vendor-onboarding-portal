@@ -89,10 +89,13 @@ def test_db(test_settings):
 
 def _empty_tables(conn) -> None:
     # audit_log and documents first: they point at vendors (foreign key).
+    # sessions before admins for the same reason.
     with conn.cursor() as cur:
         cur.execute("DELETE FROM audit_log")
         cur.execute("DELETE FROM documents")
         cur.execute("DELETE FROM vendors")
+        cur.execute("DELETE FROM sessions")
+        cur.execute("DELETE FROM admins")
     conn.commit()
 
 
