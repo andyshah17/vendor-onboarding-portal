@@ -40,6 +40,10 @@ DEFAULTS = {
     "UPLOAD_DIR": "uploads",
     # Vite's default dev server address (the React app, later).
     "FRONTEND_ORIGIN": "http://localhost:5173",
+    # "true" sends the login cookie over HTTPS only. Off by default:
+    # local development is plain http, where a Secure cookie is never
+    # sent back. Turn it on for any server that uses https.
+    "COOKIE_SECURE": "false",
 }
 
 
@@ -55,6 +59,7 @@ class Settings:
     test_db_name: str
     upload_dir: Path
     frontend_origin: str
+    cookie_secure: bool
     env_file: Path
     env_file_found: bool
 
@@ -63,6 +68,20 @@ def default_env_file() -> Path:
     """The env file to read: $VENDOR_PORTAL_ENV_FILE, else backend/.env."""
     named = os.environ.get(ENV_FILE_VAR)
     return Path(named) if named else BACKEND_DIR / ".env"
+
+
+def parse_true_false(key: str, value: str) -> bool:
+    """"true" or "false" (any case, spaces around ignored); empty = false.
+
+    Anything else stops the app with an error, so a typo such as "ture"
+    cannot quietly switch a protection off.
+    """
+    text = value.strip().lower()
+    if text == "true":
+        return True
+    if text in ("false", ""):
+        return False
+    raise ValueError(f"{key} must be true or false (got {value!r}).")
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -95,6 +114,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         test_db_name=get("TEST_DB_NAME"),
         upload_dir=upload_dir,
         frontend_origin=get("FRONTEND_ORIGIN"),
+        cookie_secure=parse_true_false("COOKIE_SECURE", get("COOKIE_SECURE")),
         env_file=path,
         env_file_found=found,
     )

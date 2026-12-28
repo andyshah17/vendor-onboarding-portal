@@ -4,6 +4,7 @@
 // Error shapes come from backend/app/main.py:
 //   422 -> {"errors": {field: message}}   (bad input; show next to the field)
 //   404 -> {"error": message}
+//   401 -> {"error": message}             (not signed in, or the session ended)
 // Anything else (500, server down, no network) becomes one friendly message:
 // the admin cannot fix those from the page, so field details would not help.
 
@@ -318,11 +319,105 @@ function getJson(url) {
   return requestJson(url)
 }
 
+// ---------- Signing in ----------
+
+// The message of a 401 whose body has none.
+export const SIGN_IN_ERROR = 'Please sign in.'
+
+/**
+ * Sign in: POST /login with {"username", "password"} as JSON.
+ * On success the server sets the session cookie (scripts cannot read it,
+ * the browser keeps it) and this resolves to the username.
+ * Throws ApiError: 401 "Wrong username or password.", 422 with
+ * {username, password} messages for empty fields, or the usual network
+ * and "server had a problem" messages.
+ */
+export async function login(username, password) {
+  const body = await requestJson(
+    `${API_BASE}/login`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    },
+    // A 401 here means a wrong password, not an ended session.
+    { reportSignedOut: false },
+  )
+  if (!isUserBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
+  return body.username
+}
+
+/**
+ * Sign out: POST /logout. The server ends the session and clears the
+ * cookie. It answers 204 with no body, so none is read. Resolves with
+ * nothing; throws ApiError like the other calls.
+ */
+export async function logout() {
+  await sendRequest(`${API_BASE}/logout`, { method: 'POST' }, { reportSignedOut: false })
+}
+
+/**
+ * Who is signed in: GET /me.
+ * Resolves to the username, or null when nobody is (the server's 401).
+ * Any other failure (server down, a 500, a bad answer) throws ApiError,
+ * because then we do not know the answer.
+ */
+export async function getMe() {
+  let body
+  try {
+    // A 401 is the normal "not signed in" answer here, so it does not
+    // count as a session that ended.
+    body = await requestJson(`${API_BASE}/me`, {}, { reportSignedOut: false })
+  } catch (error) {
+    if (error.status === 401) return null
+    throw error
+  }
+  if (!isUserBody(body)) throw new ApiError(BAD_ANSWER_ERROR, { status: 200 })
+  return body.username
+}
+
+// {"username": "Angad"}: the header shows the name, so it must be text.
+function isUserBody(body) {
+  return isPlainObject(body) && typeof body.username === 'string' && body.username.trim() !== ''
+}
+
+// Who wants to hear "the session ended". App.jsx adds one listener.
+//
+// Why a small list of callbacks here, not a browser event on `window`:
+// it keeps the whole mechanism in this file, in plain function calls
+// that are easy to follow and to test, and no event name has to be spelt
+// the same in two places. The alternative, window.dispatchEvent with a
+// CustomEvent, works too but sends the signal through the browser.
+const signedOutListeners = new Set()
+
+/**
+ * Call `callback` whenever a request answers 401, which means the
+ * session ended (it expired, or someone signed out in another tab).
+ * Not called for /login, /me or /logout, where a 401 is expected.
+ * Returns a function that removes the callback again (React effects
+ * call it when they clean up).
+ */
+export function onSignedOut(callback) {
+  signedOutListeners.add(callback)
+  return () => {
+    signedOutListeners.delete(callback)
+  }
+}
+
+function reportSessionEnded() {
+  for (const callback of signedOutListeners) callback()
+}
+
+// `value` when it is text with something in it, otherwise `fallback`.
+function textOr(value, fallback) {
+  return typeof value === 'string' && value.trim() !== '' ? value : fallback
+}
+
 // For every call that expects a body: send, then read the JSON. A 2xx
 // answer with no readable JSON (an empty body, a 204, an HTML page) is
 // a bad answer, since the page needs that body.
-async function requestJson(url, options = {}) {
-  const response = await sendRequest(url, options)
+async function requestJson(url, options = {}, sendOptions = {}) {
+  const response = await sendRequest(url, options, sendOptions)
   try {
     return await response.json()
   } catch {
@@ -333,11 +428,22 @@ async function requestJson(url, options = {}) {
 // Shared by every call: fetch, then turn failures into ApiError.
 // Returns the response of a 2xx answer without reading its body, so a
 // call with no body to read (deleteVendor) can use it as is.
-// `options` is passed to fetch as is (method, body); Accept is always set.
-async function sendRequest(url, options = {}) {
+// `options` is passed to fetch (method, body, extra headers); Accept is
+// always set.
+// `reportSignedOut`: whether a 401 tells the app "your session ended"
+// (see onSignedOut). True for every call except /login, /me and /logout,
+// where a 401 is an expected answer, not a session that ran out.
+async function sendRequest(url, options = {}, { reportSignedOut = true } = {}) {
   let response
   try {
-    response = await fetch(url, { ...options, headers: { Accept: 'application/json' } })
+    response = await fetch(url, {
+      ...options,
+      headers: { Accept: 'application/json', ...options.headers },
+      // The sign-in cookie lives on the API's address (port 8000), not the
+      // page's (5173). fetch only sends cookies to another address when
+      // asked to, so every call asks: without it every call would be 401.
+      credentials: 'include',
+    })
   } catch {
     // fetch only rejects when no answer came back at all: server down,
     // no network, or a CORS refusal. The browser hides which one it was.
@@ -359,6 +465,14 @@ async function sendRequest(url, options = {}) {
   if (response.status === 404) {
     const body = await readJson(response)
     throw new ApiError(body?.error || 'Not found.', { status: 404 })
+  }
+
+  if (response.status === 401) {
+    const body = await readJson(response)
+    // Tell the app first (it moves to the sign-in page), then let the page
+    // that made the call get its error as usual.
+    if (reportSignedOut) reportSessionEnded()
+    throw new ApiError(textOr(body?.error, SIGN_IN_ERROR), { status: 401 })
   }
 
   // 500 and friends: the server answered, so "is it running?" would mislead.

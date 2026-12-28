@@ -3,12 +3,13 @@
 Database design for the Vendor Onboarding Portal, drawn from [`backend/schema.sql`](../backend/schema.sql).
 If the two ever disagree, `schema.sql` is the truth and this page needs updating.
 
-Static exports of the diagram: [PNG](er-diagram.png) · [SVG](er-diagram.svg). They do not show the `audit_log` table yet (added 2026-12-24); regenerate them with the commands at the end of this page.
+Static exports of the diagram: [PNG](er-diagram.png) · [SVG](er-diagram.svg). They do not show the `audit_log`, `admins` and `sessions` tables yet (added 2026-12-24); regenerate them with the commands at the end of this page.
 
 ```mermaid
 erDiagram
     vendors ||--o{ documents : "owns (0 to 3)"
     vendors ||--o{ audit_log : "has history"
+    admins ||--o{ sessions : "signed in as"
 
     vendors {
         INT_UNSIGNED id PK "AUTO_INCREMENT"
@@ -44,6 +45,20 @@ erDiagram
         JSON changes "NULL; for an edit: changed fields old/new, documents"
         DATETIME changed_at "NOT NULL, default CURRENT_TIMESTAMP"
     }
+
+    admins {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        VARCHAR(50) username UK "NOT NULL, 3-50 chars, case-insensitive, uq_admins_username"
+        VARCHAR(255) password_hash "NOT NULL, scrypt hash with its own salt, never the password"
+        DATETIME created_at "NOT NULL, default CURRENT_TIMESTAMP"
+    }
+
+    sessions {
+        CHAR(64) token_hash PK "SHA-256 of the cookie's token, never the token"
+        INT_UNSIGNED admin_id FK "NOT NULL, refs admins.id, CASCADE"
+        DATETIME expires_at "NOT NULL, 8 hours after signing in"
+        DATETIME created_at "NOT NULL, default CURRENT_TIMESTAMP"
+    }
 ```
 
 ## How to read it
@@ -69,6 +84,10 @@ erDiagram
 | audit_log | `PRIMARY KEY` | `id` | One row per change |
 | audit_log | `ix_audit_log_changed` (plain index) | `changed_at, id` | Speeds up the newest-first log page |
 | audit_log | `fk_audit_log_vendor` | `vendor_id` → `vendors.id` | `ON DELETE CASCADE`, `ON UPDATE RESTRICT` |
+| admins | `PRIMARY KEY` | `id` | One row per admin |
+| admins | `uq_admins_username` | `username` | No two admins share a name, ignoring case |
+| sessions | `PRIMARY KEY` | `token_hash` | One row per signed-in browser |
+| sessions | `fk_sessions_admin` | `admin_id` → `admins.id` | `ON DELETE CASCADE` (deleting an admin signs them out everywhere), `ON UPDATE RESTRICT` |
 
 The CHECK constraints (name length, phone, PAN, GSTIN, pincode, email shape, non-blank address/city, soft-delete consistency) are listed and explained in `schema.sql`.
 
@@ -84,6 +103,13 @@ The CHECK constraints (name length, phone, PAN, GSTIN, pincode, email shape, non
 - The row is written in the same transaction as the change, so a failed change leaves no row.
 - `changes` holds, for an edit, only the fields that changed (old and new value) and the documents added, replaced or removed. It never holds file paths.
 - Soft delete keeps the vendor row, so its history stays. Vendors registered before the table existed have no `CREATE` row.
+
+## Relationship: admins 1 to many sessions
+
+- Signing in adds a `sessions` row; signing out deletes it, so the session ends at once. A row past `expires_at` is refused.
+- The browser's cookie holds a random token; the table holds only its SHA-256 hash, so a copy of the table cannot be used to sign in.
+- `admins` and `sessions` are not linked to the vendor tables. The audit log's `changed_by` holds the admin's username as text, so a log row keeps its name even if that admin is removed later.
+- Admins are added with `python -m app.create_admin`; there is no sign-up page.
 
 ## Regenerating the PNG and SVG
 

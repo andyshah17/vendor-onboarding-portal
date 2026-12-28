@@ -30,22 +30,37 @@ from typing import Any
 AUDIT_PAGE_SIZE = 20
 
 
-def record(conn, vendor_id: int, action: str, changes: dict[str, Any] | None = None) -> None:
+def record(
+    conn,
+    vendor_id: int,
+    action: str,
+    changes: dict[str, Any] | None = None,
+    changed_by: str | None = None,
+) -> None:
     """Add one row to audit_log. Does NOT commit.
 
     The caller writes this inside the same transaction as the change
     itself and commits both together. So a change that is rolled back
     leaves no log row, and a retried change (deadlock) logs only once.
 
-    action: "CREATE", "UPDATE" or "DELETE" (the column is an ENUM).
-    changed_by is left to the database default, "admin", until there
-    is a login (task T8c).
+    action:     "CREATE", "UPDATE" or "DELETE" (the column is an ENUM).
+    changed_by: the signed-in admin's username (the API passes it).
+                None leaves it to the database default, "admin", for
+                callers with no login, such as older tests.
     """
+    changes_json = None if changes is None else json.dumps(changes)
     with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO audit_log (vendor_id, action, changes) VALUES (%s, %s, %s)",
-            (vendor_id, action, None if changes is None else json.dumps(changes)),
-        )
+        if changed_by is None:
+            cur.execute(
+                "INSERT INTO audit_log (vendor_id, action, changes) VALUES (%s, %s, %s)",
+                (vendor_id, action, changes_json),
+            )
+        else:
+            cur.execute(
+                "INSERT INTO audit_log (vendor_id, action, changes, changed_by)"
+                " VALUES (%s, %s, %s, %s)",
+                (vendor_id, action, changes_json, changed_by),
+            )
 
 
 def vendor_changes(

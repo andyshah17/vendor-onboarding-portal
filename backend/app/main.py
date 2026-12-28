@@ -7,6 +7,10 @@ Each route only:
     3. turns the result into a response: 200/201 + data, 422 + errors,
        or 404 + {"error": "... not found."}.
 
+Every route except POST /login and POST /logout needs a signed-in admin
+(require_admin below). Signed out, the answer is 401 {"error": "Please
+sign in."}. A test walks every route to make sure none is left open.
+
 Run it from backend/:   uvicorn app.main:app --reload
 Interactive docs then at http://localhost:8000/docs
 
@@ -16,6 +20,7 @@ frontend has one way to show errors next to the fields.
 
 from __future__ import annotations
 
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
@@ -24,8 +29,18 @@ from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
 
+from app.accounts import end_session, session_admin, start_session
 from app.audit import list_audit_log
+from app.auth import (
+    LOGIN_FAILED,
+    LOGIN_USERNAME_CHARACTERS,
+    SESSION_COOKIE,
+    SESSION_HOURS,
+    is_utf8_text,
+    username_characters_ok,
+)
 from app.config import Settings, load_settings
 from app.db import get_connection
 from app.files import MAX_FILE_SIZE
@@ -55,9 +70,13 @@ app.state.settings = get_settings()
 # CORS: the React dev server runs on another port (another "origin"), and
 # browsers block its requests unless the API says that origin is allowed.
 # Only the configured frontend is allowed, not "*".
+# allow_credentials: the browser may send the login cookie with these
+# requests. Browsers refuse that together with "*", so the single,
+# named origin above must stay.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[app.state.settings.frontend_origin],
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -83,6 +102,28 @@ def get_upload_dir(settings: Settings = Depends(get_settings)) -> Path:
     return settings.upload_dir
 
 
+class NotSignedIn(Exception):
+    """No valid login cookie; the handler below answers 401."""
+
+
+def require_admin(request: Request, conn=Depends(get_db)) -> str:
+    """The signed-in admin's username, from the login cookie.
+
+    Raises NotSignedIn when the cookie is missing, unknown or expired.
+    It is listed FIRST in every route, so a signed-out request is turned
+    away before its form is even checked.
+
+    It shares the route's DB connection (FastAPI gives each request one
+    get_db). session_admin ends its read with a rollback, so the route
+    still starts with a fresh transaction, as the edit code expects.
+    """
+    token = request.cookies.get(SESSION_COOKIE)
+    username = session_admin(conn, token) if token else None
+    if username is None:
+        raise NotSignedIn()
+    return username
+
+
 # ---------------------------------------------------------------------------
 # Error shape
 # ---------------------------------------------------------------------------
@@ -101,6 +142,16 @@ def request_validation_error(request: Request, exc: RequestValidationError) -> J
         field = str(err["loc"][-1]) if err.get("loc") else "request"
         errors.setdefault(field, "Invalid value.")
     return JSONResponse(status_code=422, content={"errors": errors})
+
+
+SIGN_IN_REQUIRED = {"error": "Please sign in."}
+
+
+@app.exception_handler(NotSignedIn)
+def not_signed_in(request: Request, exc: NotSignedIn) -> JSONResponse:
+    """401 in the same plain {"error": ...} shape as our 404s, not
+    FastAPI's {"detail": ...}, so the frontend reads one shape."""
+    return JSONResponse(status_code=401, content=SIGN_IN_REQUIRED)
 
 
 # ---------------------------------------------------------------------------
@@ -170,12 +221,13 @@ def vendor_form(
 # runs plain `def` routes in a worker thread so they do not stall others.
 @app.post("/vendors", status_code=201)
 def create_vendor_route(
+    admin: str = Depends(require_admin),
     form=Depends(vendor_form),
     conn=Depends(get_db),
     upload_dir: Path = Depends(get_upload_dir),
 ):
     data, files = form
-    vendor, errors = create_vendor(conn, data, files, upload_dir)
+    vendor, errors = create_vendor(conn, data, files, upload_dir, changed_by=admin)
     if errors:
         return JSONResponse(status_code=422, content={"errors": errors})
     return vendor
@@ -183,6 +235,7 @@ def create_vendor_route(
 
 @app.get("/vendors")
 def list_vendors_route(
+    admin: str = Depends(require_admin),
     # Optional strings for the same reason as the form fields above: our
     # validate_list_params decides, so "page=abc" gets our message.
     page: str | None = None,
@@ -205,6 +258,7 @@ def list_vendors_route(
 # answer 404 "Vendor not found." instead of the file.
 @app.get("/vendors/export")
 def export_vendors_route(
+    admin: str = Depends(require_admin),
     search: str | None = None,
     category: str | None = None,
     status: str | None = None,
@@ -237,7 +291,9 @@ DOCUMENT_NOT_FOUND = {"error": "Document not found."}
 # "/vendors/abc" with its own 422 shape. An id that is not a number
 # cannot exist, so it gets the same 404 as any other missing vendor.
 @app.get("/vendors/{vendor_id}")
-def get_vendor_route(vendor_id: str, conn=Depends(get_db)):
+def get_vendor_route(
+    vendor_id: str, admin: str = Depends(require_admin), conn=Depends(get_db)
+):
     vid = parse_id(vendor_id)
     vendor = get_vendor(conn, vid) if vid is not None else None
     if vendor is None:
@@ -248,6 +304,7 @@ def get_vendor_route(vendor_id: str, conn=Depends(get_db)):
 @app.put("/vendors/{vendor_id}")
 def update_vendor_route(
     vendor_id: str,
+    admin: str = Depends(require_admin),
     form=Depends(vendor_form),
     conn=Depends(get_db),
     upload_dir: Path = Depends(get_upload_dir),
@@ -262,7 +319,7 @@ def update_vendor_route(
         return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
     data, files = form
     try:
-        vendor, errors = update_vendor(conn, vid, data, files, upload_dir)
+        vendor, errors = update_vendor(conn, vid, data, files, upload_dir, changed_by=admin)
     except VendorNotFound:
         return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
     if errors:
@@ -274,20 +331,24 @@ def update_vendor_route(
 
 
 @app.delete("/vendors/{vendor_id}", status_code=204)
-def delete_vendor_route(vendor_id: str, conn=Depends(get_db)):
+def delete_vendor_route(
+    vendor_id: str, admin: str = Depends(require_admin), conn=Depends(get_db)
+):
     """Soft delete: 204 with no body. Files and documents rows are kept.
 
     Deleting a vendor that is already deleted is 404, not 204: from the
     API's side it no longer exists, like after any other delete.
     """
     vid = parse_id(vendor_id)
-    if vid is None or not soft_delete_vendor(conn, vid):
+    if vid is None or not soft_delete_vendor(conn, vid, changed_by=admin):
         return JSONResponse(status_code=404, content=VENDOR_NOT_FOUND)
     return Response(status_code=204)
 
 
 @app.get("/audit-log")
-def audit_log_route(page: str | None = None, conn=Depends(get_db)):
+def audit_log_route(
+    admin: str = Depends(require_admin), page: str | None = None, conn=Depends(get_db)
+):
     """One page of the audit log (20 per page, newest first).
 
     The page is checked by the vendor list's own check, so a bad page
@@ -306,6 +367,7 @@ _DOWNLOAD_FLAGS = {"1", "true"}
 @app.get("/documents/{document_id}")
 def get_document_route(
     document_id: str,
+    admin: str = Depends(require_admin),
     download: str | None = None,
     conn=Depends(get_db),
     upload_dir: Path = Depends(get_upload_dir),
@@ -357,3 +419,106 @@ def _content_disposition(disposition: str, filename: str) -> str:
     if quoted != filename:
         return f"{disposition}; filename*=utf-8''{quoted}"
     return f'{disposition}; filename="{filename}"'
+
+
+# ---------------------------------------------------------------------------
+# Login
+# ---------------------------------------------------------------------------
+
+class LoginBody(BaseModel):
+    # Optional so a missing field reaches OUR check below and gets our
+    # message, like the vendor form's fields.
+    username: str | None = None
+    password: str | None = None
+
+
+def _set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+    """The login cookie.
+
+    HttpOnly:      page scripts cannot read it, so an injected script
+                   cannot steal the session.
+    SameSite=Lax:  other websites cannot make the browser send it with
+                   their forms (a forged POST arrives signed out).
+    Max-Age:       the browser drops it when the session expires anyway.
+    Secure:        https only, when COOKIE_SECURE is true.
+    """
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_HOURS * 60 * 60,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+    )
+
+
+@app.post("/login")
+def login_route(
+    body: LoginBody | None = None,
+    conn=Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    """Sign in with {"username", "password"} (JSON).
+
+    200 {"username": <as stored>} plus the session cookie.
+    401 {"error": "Wrong username or password."}, the same text whether
+        the name or the password was wrong.
+    422 {"errors": {...}} if a field is missing or blank, or the username
+        has a character other than letters, digits, dot, underscore, dash.
+    """
+    username = body.username if body else None
+    password = body.password if body else None
+    errors = {}
+    if not (username or "").strip():
+        errors["username"] = "Enter your username."
+    elif not username_characters_ok(username):
+        # Checked before any query: see username_characters_ok.
+        errors["username"] = LOGIN_USERNAME_CHARACTERS
+    if not (password or "").strip():
+        errors["password"] = "Enter your password."
+    if errors:
+        return JSONResponse(status_code=422, content={"errors": errors})
+
+    # A password that cannot become UTF-8 cannot match any stored hash,
+    # and scrypt would crash on it (500). Answer like any wrong password.
+    if not is_utf8_text(password):
+        return JSONResponse(status_code=401, content={"error": LOGIN_FAILED})
+    token = start_session(conn, username, password, datetime.now())
+    if token is None:
+        return JSONResponse(status_code=401, content={"error": LOGIN_FAILED})
+    # Read the name back as stored ("Angad"), not as typed ("angad").
+    response = JSONResponse(content={"username": session_admin(conn, token)})
+    _set_session_cookie(response, token, settings)
+    return response
+
+
+@app.post("/logout", status_code=204)
+def logout_route(
+    request: Request,
+    conn=Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    """Sign out: end the session on the server and clear the cookie.
+
+    Always 204, even when already signed out: the result is the same.
+    """
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        end_session(conn, token)
+    response = Response(status_code=204)
+    response.delete_cookie(
+        SESSION_COOKIE, path="/", httponly=True, samesite="lax",
+        secure=settings.cookie_secure,
+    )
+    return response
+
+
+@app.get("/me")
+def me_route(admin: str = Depends(require_admin)):
+    """Who is signed in: 200 {"username"}, or the usual 401.
+
+    The React app calls this on start to know whether to show the
+    login page (it cannot read the HttpOnly cookie itself).
+    """
+    return {"username": admin}

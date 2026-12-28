@@ -23,6 +23,7 @@ import pytest
 
 from app.config import BACKEND_DIR, load_settings
 from app.db import get_connection
+from app.main import app, require_admin
 
 SCHEMA_FILE = BACKEND_DIR / "schema.sql"
 
@@ -89,10 +90,13 @@ def test_db(test_settings):
 
 def _empty_tables(conn) -> None:
     # audit_log and documents first: they point at vendors (foreign key).
+    # sessions before admins for the same reason.
     with conn.cursor() as cur:
         cur.execute("DELETE FROM audit_log")
         cur.execute("DELETE FROM documents")
         cur.execute("DELETE FROM vendors")
+        cur.execute("DELETE FROM sessions")
+        cur.execute("DELETE FROM admins")
     conn.commit()
 
 
@@ -139,3 +143,24 @@ def upload_dir(tmp_path) -> Path:
     path = tmp_path / "uploads"
     path.mkdir()
     return path
+
+
+@pytest.fixture(autouse=True)
+def signed_in_as_admin(request):
+    """Every API test is "signed in" as "admin" unless it is marked real_login.
+
+    Why: almost all tests are about vendors, not about logging in. Without
+    this, each of them would first have to create an admin and log in.
+    The stand-in returns "admin", the same name the audit log used before
+    there was a login, so the older tests keep passing unchanged.
+
+    Tests about login itself (test_login.py, test_accounts.py) are marked
+    @pytest.mark.real_login and get the real cookie check.
+    """
+    if request.node.get_closest_marker("real_login"):
+        yield
+        return
+    app.dependency_overrides[require_admin] = lambda: "admin"
+    yield
+    # The client fixture may already have cleared every override.
+    app.dependency_overrides.pop(require_admin, None)

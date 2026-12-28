@@ -8,7 +8,7 @@ from app.config import BACKEND_DIR, load_settings
 
 KEYS = (
     "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME",
-    "TEST_DB_NAME", "UPLOAD_DIR", "FRONTEND_ORIGIN",
+    "TEST_DB_NAME", "UPLOAD_DIR", "FRONTEND_ORIGIN", "COOKIE_SECURE",
 )
 
 
@@ -75,3 +75,28 @@ def test_password_not_in_repr(tmp_path, clean_env):
     # Settings may end up in a log or a traceback; the password must not.
     s = load_settings(write_env(tmp_path / "x.env", DB_PASSWORD="s3cret-value"))
     assert "s3cret-value" not in repr(s)
+
+
+def test_cookie_secure_is_off_by_default(tmp_path, clean_env):
+    # Local development is plain http, where a Secure cookie is never sent.
+    s = load_settings(write_env(tmp_path / "x.env"))
+    assert s.cookie_secure is False
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", " True "])
+def test_cookie_secure_true_in_any_case(tmp_path, clean_env, value):
+    s = load_settings(write_env(tmp_path / "x.env", COOKIE_SECURE=value))
+    assert s.cookie_secure is True
+
+
+@pytest.mark.parametrize("value", ["false", "FALSE", ""])
+def test_cookie_secure_false_or_empty_is_off(tmp_path, clean_env, value):
+    s = load_settings(write_env(tmp_path / "x.env", COOKIE_SECURE=value))
+    assert s.cookie_secure is False
+
+
+@pytest.mark.parametrize("value", ["yes", "1", "on", "treu"])
+def test_cookie_secure_other_values_stop_the_app(tmp_path, clean_env, value):
+    # A typo must not quietly turn the protection off.
+    with pytest.raises(ValueError, match="COOKIE_SECURE"):
+        load_settings(write_env(tmp_path / "x.env", COOKIE_SECURE=value))

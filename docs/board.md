@@ -6,7 +6,6 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
-| T8c | Admin login | (unassigned) | | | Split from T8 by Angad 2026-12-24. |
 | T8d | CSV import with failed-rows report | (unassigned) | | | Split from T8 by Angad 2026-12-24. Blocked: open mentor question on PAN cards (CLAUDE.md "Mentor's answers"). |
 
 ## In progress
@@ -23,6 +22,7 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 
 | ID | Task | Owner | Branch | PR | Notes |
 |---|---|---|---|---|---|
+| T8c | Admin login | backend-dev, frontend-dev; schema and docs by the tech lead | `claude/T8c-admin-login` | 24 | Split from T8 by Angad 2026-12-24. Gate 1 (2026-12-24): Angad took the tech lead's picks: a session cookie with a sessions table, `python -m app.create_admin`, and existing tests kept signed in through a conftest override. Schema and docs by the tech lead: `admins` and `sessions` in schema.sql, new backend/add_auth_tables.sql, ER diagram and flowchart; ER diagram PNG/SVG not regenerated. Backend built in two steps; interrupted once when the session ended, resumed 2026-12-28. Backend: auth.py, accounts.py, create_admin.py; `require_admin` on every route (401 "Please sign in."); /login, /logout, /me; HttpOnly SameSite=Lax 8-hour cookie; the audit log's changed_by is the username. Frontend: login page, session gate with a safe `next`, header showing who is signed in and Log out, "Your session ended" mid-use. Angad accepted two additions: "Try again" when /me fails, and a safe `next` when already signed in. QA round 1 FAIL: a lone surrogate gave a 500, and the collation let `ádmin1` / `admin१` sign in as `admin1`. Angad decided login names may only contain letters, digits, dot, underscore or dash, and the page and the server say so (422 with the message). Both fixed; README line added (same host name for the page and the API). QA round 2 PASS: backend 1694 passed / 2 skipped, frontend 2829, lint and build clean; the round-1 live browser check passed. PR 24 opened 2026-12-28. After merge, Angad runs add_auth_tables.sql as root and creates an admin. |
 
 ## Done
 
@@ -44,9 +44,15 @@ Kept by the scrum-master agent. Statuses: Backlog, In progress, In QA, In review
 | T8a | CSV export | backend-dev, frontend-dev | `claude/T8a-csv-export` | 21 | Split from T8 by Angad 2026-12-24; CSV only (no Excel). Backend and frontend on one branch: GET /vendors/export and an Export CSV link on the list for the vendors shown. QA round 1 PASS: backend 1361 passed / 2 skipped; frontend 2478 passed; lint clean, build OK. Merged 2026-12-24. |
 | T8b | Audit log: who changed what, when ("who" is `admin` until login) | backend-dev, frontend-dev; schema and docs by the tech lead | `claude/T8b-audit-log` | 22 | Split from T8 by Angad 2026-12-24; order T8a, T8b, T8c, T8d. Angad chose one Audit log page (all vendors, deletes included) over a per-vendor history. backend-dev stopped at the start: its rules forbid editing schema.sql and docs/ (the tech lead should have caught this at Gate 1). Angad decided the tech lead makes those edits: audit_log in schema.sql, new backend/add_audit_log.sql (for an existing database, drops nothing), ER diagram and flowchart; ER diagram PNG/SVG not regenerated. Backend: GET /audit-log; create, edit (only changed fields) and delete write a log row in the same transaction. Frontend: /audit-log page and a header nav; Labels and Pagination now shared. QA round 1 PASS: backend 1459 passed / 2 skipped, frontend 2608, lint and build clean, live browser check at wide and 400 px. Angad kept date+time and section-style nav highlighting, and asked for changes in form order (MySQL re-sorts JSON keys); fixed. QA round 2 FAIL: an unknown field named like a built-in ("constructor") showed function text as its label; fixed (Object.hasOwn). QA round 3 PASS: frontend 2616. Merged 2026-12-24; Angad added audit_log to vendor_portal with add_audit_log.sql (checked). |
 
-Non-task PRs: PR 14 "Code standards" (readable, plain code; no TypeScript), branch `claude/code-standards`, merged 2026-12-23. PR 20 "Fix PyMySQL version" (requirements.txt asked for PyMySQL 2.2.8, which does not exist, so a fresh install failed; now `>=1.2.4`), branch `claude/fix-pymysql-version`, by the tech lead, merged 2026-12-24. PR 23 "Error summary labels" (the form's error summary showed function text for a server error key like "constructor"; fixed with Object.hasOwn, as in T8b's audit page), branch `claude/fix-error-summary-labels`, frontend-dev; QA round 1 PASS (frontend 2681).
+Non-task PRs: PR 14 "Code standards" (readable, plain code; no TypeScript), branch `claude/code-standards`, merged 2026-12-23. PR 20 "Fix PyMySQL version" (requirements.txt asked for PyMySQL 2.2.8, which does not exist, so a fresh install failed; now `>=1.2.4`), branch `claude/fix-pymysql-version`, by the tech lead, merged 2026-12-24. PR 23 "Error summary labels" (the form's error summary showed function text for a server error key like "constructor"; fixed with Object.hasOwn, as in T8b's audit page), branch `claude/fix-error-summary-labels`, frontend-dev; QA round 1 PASS (frontend 2681). Merged 2026-12-24.
 
 ## Standups
+
+### 2026-12-28
+
+- **Done since last standup:** PR 23 (error summary labels) merged. T8c (admin login) built. QA round 1 FAIL (500 on a lone surrogate; look-alike names signed in as another admin); Angad limited login name characters; fixed. QA round 2 PASS: backend 1694 passed / 2 skipped, frontend 2829, lint and build clean.
+- **Doing next:** Gate 2 and PR for T8c, then screenshots, the demo script and practice.
+- **Blocked:** T8d waits on the mentor's answer about PAN cards.
 
 ### 2026-12-24 (late afternoon)
 

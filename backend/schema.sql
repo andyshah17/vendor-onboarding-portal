@@ -6,17 +6,20 @@
 -- How to load it:
 --   mysql -u root -p < backend/schema.sql
 --
--- WARNING: this file DROPS the three tables first, so running it again
+-- WARNING: this file DROPS all five tables first, so running it again
 -- wipes all vendor data. That is handy while developing; never run it
 -- against a database whose data you want to keep.
 --
--- To add only the audit_log table to a database that already has data,
--- use backend/add_audit_log.sql instead: it drops nothing.
+-- To add newer tables to a database that already has data, use the
+-- add_*.sql files instead (add_audit_log.sql, add_auth_tables.sql):
+-- they drop nothing.
 --
--- Three tables:
+-- Five tables:
 --   vendors    one row per vendor (soft-deleted rows stay in the table)
 --   documents  uploaded files; one vendor has many documents
 --   audit_log  one row per change (created, edited, deleted) to a vendor
+--   admins     the people who can sign in
+--   sessions   one row per signed-in browser
 --
 -- Rule of thumb used below:
 --   * The BACKEND (FastAPI) is the main place where input is validated
@@ -42,6 +45,9 @@ USE vendor_portal;
 DROP TABLE IF EXISTS audit_log;
 DROP TABLE IF EXISTS documents;
 DROP TABLE IF EXISTS vendors;
+-- sessions points at admins, so it goes first.
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS admins;
 
 
 -- ---------------------------------------------------------------------
@@ -275,6 +281,61 @@ CREATE TABLE audit_log (
     -- The foreign key gets its own index on vendor_id from MySQL.
     CONSTRAINT fk_audit_log_vendor
         FOREIGN KEY (vendor_id) REFERENCES vendors (id)
+        ON DELETE CASCADE
+        ON UPDATE RESTRICT
+) ENGINE = InnoDB;
+
+
+
+-- ---------------------------------------------------------------------
+-- admins
+-- ---------------------------------------------------------------------
+-- The people who can sign in. There is no sign-up page: an admin is
+-- added with the command `python -m app.create_admin` (backend folder).
+CREATE TABLE admins (
+    id            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+
+    -- 3-50 characters: letters, digits, dot, underscore, dash (checked
+    -- by the backend). The collation ignores case, so "Angad" and
+    -- "angad" count as the same name for the UNIQUE key below.
+    username      VARCHAR(50)   NOT NULL,
+
+    -- Never the password itself: a scrypt hash with its own random
+    -- salt and settings, e.g. 'scrypt$16384$8$1$<salt>$<hash>'.
+    password_hash VARCHAR(255)  NOT NULL,
+
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_admins_username (username)
+) ENGINE = InnoDB;
+
+
+-- ---------------------------------------------------------------------
+-- sessions
+-- ---------------------------------------------------------------------
+-- One row per signed-in browser. Signing in creates a row; signing out
+-- deletes it, so the session really ends at once.
+CREATE TABLE sessions (
+    -- SHA-256 of the random token in the browser's cookie, as 64 hex
+    -- characters. Only the hash is stored, so someone who copies this
+    -- table still cannot sign in with it.
+    token_hash    CHAR(64)      NOT NULL,
+
+    admin_id      INT UNSIGNED  NOT NULL,
+
+    -- 8 hours after signing in. An expired row is refused; the backend
+    -- deletes expired rows when someone signs in.
+    expires_at    DATETIME      NOT NULL,
+
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (token_hash),
+
+    -- Deleting an admin signs them out everywhere. RESTRICT: admin ids
+    -- never change. The foreign key gets its own index on admin_id.
+    CONSTRAINT fk_sessions_admin
+        FOREIGN KEY (admin_id) REFERENCES admins (id)
         ON DELETE CASCADE
         ON UPDATE RESTRICT
 ) ENGINE = InnoDB;
