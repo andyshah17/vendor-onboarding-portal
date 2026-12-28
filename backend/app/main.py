@@ -33,7 +33,14 @@ from pydantic import BaseModel
 
 from app.accounts import end_session, session_admin, start_session
 from app.audit import list_audit_log
-from app.auth import LOGIN_FAILED, SESSION_COOKIE, SESSION_HOURS
+from app.auth import (
+    LOGIN_FAILED,
+    LOGIN_USERNAME_CHARACTERS,
+    SESSION_COOKIE,
+    SESSION_HOURS,
+    is_utf8_text,
+    username_characters_ok,
+)
 from app.config import Settings, load_settings
 from app.db import get_connection
 from app.files import MAX_FILE_SIZE
@@ -457,18 +464,26 @@ def login_route(
     200 {"username": <as stored>} plus the session cookie.
     401 {"error": "Wrong username or password."}, the same text whether
         the name or the password was wrong.
-    422 {"errors": {...}} if a field is missing or blank.
+    422 {"errors": {...}} if a field is missing or blank, or the username
+        has a character other than letters, digits, dot, underscore, dash.
     """
     username = body.username if body else None
     password = body.password if body else None
     errors = {}
     if not (username or "").strip():
         errors["username"] = "Enter your username."
+    elif not username_characters_ok(username):
+        # Checked before any query: see username_characters_ok.
+        errors["username"] = LOGIN_USERNAME_CHARACTERS
     if not (password or "").strip():
         errors["password"] = "Enter your password."
     if errors:
         return JSONResponse(status_code=422, content={"errors": errors})
 
+    # A password that cannot become UTF-8 cannot match any stored hash,
+    # and scrypt would crash on it (500). Answer like any wrong password.
+    if not is_utf8_text(password):
+        return JSONResponse(status_code=401, content={"error": LOGIN_FAILED})
     token = start_session(conn, username, password, datetime.now())
     if token is None:
         return JSONResponse(status_code=401, content={"error": LOGIN_FAILED})

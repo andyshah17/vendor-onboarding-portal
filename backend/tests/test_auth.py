@@ -4,9 +4,12 @@ import re
 
 from app.auth import (
     LOGIN_FAILED,
+    LOGIN_USERNAME_CHARACTERS,
+    PASSWORD_CHARACTERS_ERROR,
     SESSION_COOKIE,
     SESSION_HOURS,
     hash_password,
+    is_utf8_text,
     new_session_token,
     token_hash,
     validate_new_admin,
@@ -232,3 +235,33 @@ def test_session_and_login_constants():
     assert SESSION_HOURS == 8
     assert SESSION_COOKIE == "vp_session"
     assert LOGIN_FAILED == "Wrong username or password."
+
+
+# ---------------------------------------------------------------------------
+# Text that cannot become UTF-8 (a lone surrogate, e.g. JSON "\ud800")
+# ---------------------------------------------------------------------------
+
+def test_is_utf8_text_accepts_normal_and_unicode_text():
+    assert is_utf8_text("Secret123") is True
+    assert is_utf8_text("pässwörd नमस्ते 🔑") is True
+    assert is_utf8_text("") is True
+
+
+def test_is_utf8_text_rejects_a_lone_surrogate():
+    assert is_utf8_text("\ud800") is False
+    assert is_utf8_text("abc\udfffdef") is False
+
+
+def test_password_with_a_lone_surrogate_is_a_field_error_not_a_crash():
+    errors = validate_new_admin("angad", "Secret123\ud800")
+    assert errors == {"password": PASSWORD_CHARACTERS_ERROR}
+
+
+def test_username_with_a_lone_surrogate_is_a_field_error():
+    assert validate_new_admin("adm\ud800in", GOOD_PASSWORD) == {"username": USERNAME_ERROR}
+
+
+def test_login_username_message_names_the_allowed_characters():
+    assert LOGIN_USERNAME_CHARACTERS == (
+        "Username can only contain letters, digits, dot, underscore or dash."
+    )

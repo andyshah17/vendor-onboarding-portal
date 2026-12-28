@@ -10,6 +10,7 @@ test_accounts.py.
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -17,6 +18,7 @@ from fastapi.routing import APIRoute
 
 from app.accounts import add_admin
 from app.auth import LOGIN_FAILED, SESSION_COOKIE, token_hash
+from app import main
 from app.main import app, get_settings, require_admin
 from tests.test_api_edit_delete import put
 from tests.test_api_read import created
@@ -41,7 +43,12 @@ def admin(make_conn):
 
 
 def login(client, username="Angad", password=PASSWORD):  # noqa: F811
-    return client.post("/login", json={"username": username, "password": password})
+    """POST /login. The body is built with json.dumps, which writes any
+    character as an escape such as "\\ud800". httpx's own json= cannot
+    send a lone surrogate at all, and these tests need to."""
+    body = json.dumps({"username": username, "password": password})
+    return client.post("/login", content=body.encode("ascii"),
+                       headers={"content-type": "application/json"})
 
 
 def set_cookie_header(resp) -> str:
@@ -345,3 +352,57 @@ def test_cors_answer_allows_credentials_for_the_frontend(client, db):  # noqa: F
 def test_cors_does_not_allow_another_origin(client, db):  # noqa: F811
     resp = client.get("/me", headers={"Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in resp.headers
+
+
+# ---------------------------------------------------------------------------
+# Characters in the username at login (decided 2026-12-28)
+#
+# Only letters, digits, dot, underscore and dash, like a new admin's name.
+# Otherwise MySQL's collation, which ignores accents and folds other
+# scripts' digits, would let "ádmin1" or "admin१" sign in as "admin1".
+# ---------------------------------------------------------------------------
+
+CHARACTERS_ERROR = {"errors": {
+    "username": "Username can only contain letters, digits, dot, underscore or dash."
+}}
+
+
+@pytest.mark.parametrize("typed", [
+    "\u00e1dmin1",        # a with an accent
+    "admin\u0967",        # Devanagari digit one
+    "admin1\x00",         # NUL (not removed by trimming)
+    "ad min",             # space inside
+    "admin@1",
+    "<b>admin</b>",
+    "adm\ud800in",        # lone surrogate: cannot even become UTF-8
+])
+def test_username_with_other_characters_is_a_422_before_any_query(
+        client, admin, monkeypatch, typed):  # noqa: F811
+    def must_not_run(*args):
+        raise AssertionError("the database was asked")
+
+    monkeypatch.setattr(main, "start_session", must_not_run)
+    resp = login(client, username=typed)
+    assert resp.status_code == 422
+    assert resp.json() == CHARACTERS_ERROR
+    assert "set-cookie" not in resp.headers
+
+
+@pytest.mark.parametrize("typed", ["ab", "a" * 51])
+def test_username_length_is_not_checked_at_login(client, admin, typed):  # noqa: F811
+    # Allowed characters but a length no admin can have: the normal 401.
+    resp = login(client, username=typed)
+    assert resp.status_code == 401
+    assert resp.json() == WRONG
+
+
+def test_username_with_dot_underscore_and_dash_signs_in(client, make_conn):  # noqa: F811
+    assert add_admin(make_conn(), "first.last_1-x", PASSWORD) == {}
+    assert login(client, username="  First.Last_1-X ").status_code == 200
+
+
+def test_password_that_cannot_be_utf8_is_the_normal_401(client, admin):  # noqa: F811
+    resp = login(client, password="Secret12\ud800")
+    assert resp.status_code == 401
+    assert resp.json() == WRONG
+    assert "set-cookie" not in resp.headers

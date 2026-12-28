@@ -134,6 +134,41 @@ USERNAME_ERROR = (
 )
 PASSWORD_LENGTH_ERROR = "Password must be 8-128 characters."
 PASSWORD_SPACES_ERROR = "Password cannot be only spaces."
+PASSWORD_CHARACTERS_ERROR = "Password contains a character that cannot be saved."
+
+# The login form's message for a username with other characters. Same
+# character rule as for a new admin (USERNAME_RE), but the length is not
+# checked at login: a wrong length simply finds no admin (401).
+LOGIN_USERNAME_CHARACTERS = (
+    "Username can only contain letters, digits, dot, underscore or dash."
+)
+
+
+def is_utf8_text(text: str) -> bool:
+    """False if the text cannot be turned into UTF-8 bytes.
+
+    That happens only with a "lone surrogate" (e.g. "\\ud800" sent in JSON
+    by a hand-made request; no keyboard types one). scrypt, SHA-256 and
+    MySQL all need UTF-8 bytes, so such text is refused up front instead
+    of crashing later with a 500.
+    """
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def username_characters_ok(username: str) -> bool:
+    """True if the trimmed name uses only the allowed characters.
+
+    Used at login. MySQL's collation ignores accents and treats other
+    scripts' digits as ASCII ones, so without this check "ádmin1" or
+    "admin१" (Devanagari one) would sign in as "admin1", a name the
+    person never typed. Saying which characters are allowed tells an
+    attacker nothing about which names exist.
+    """
+    return USERNAME_RE.fullmatch(username.strip()) is not None
 
 
 def validate_new_admin(username: str, password: str) -> dict[str, str]:
@@ -153,5 +188,8 @@ def validate_new_admin(username: str, password: str) -> dict[str, str]:
         errors["password"] = PASSWORD_LENGTH_ERROR
     elif password.strip() == "":
         errors["password"] = PASSWORD_SPACES_ERROR
+    elif not is_utf8_text(password):
+        # hash_password would crash on it (see is_utf8_text).
+        errors["password"] = PASSWORD_CHARACTERS_ERROR
 
     return errors

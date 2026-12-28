@@ -18,7 +18,13 @@ from app.accounts import (
     session_admin,
     start_session,
 )
-from app.auth import SESSION_HOURS, token_hash, verify_password
+from app.auth import (
+    PASSWORD_CHARACTERS_ERROR,
+    SESSION_HOURS,
+    USERNAME_ERROR,
+    token_hash,
+    verify_password,
+)
 from tests.test_vendors import count
 
 # DB tests that talk to accounts.py directly, not through the API, so
@@ -349,3 +355,18 @@ def test_create_admin_main_exits_with_1_on_an_error(db, make_conn, monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         create_admin.main()
     assert stopped.value.code == 1
+
+
+def test_create_admin_password_that_cannot_be_utf8_is_an_error_not_a_crash(db, make_conn):
+    bad = "Secret12\ud800"
+    ok, printed, _ = run_prompts(make_conn(), "angad", bad, bad)
+    assert ok is False
+    assert printed == [PASSWORD_CHARACTERS_ERROR]
+    assert count(db, "admins") == 0
+
+
+def test_create_admin_username_that_cannot_be_utf8_is_an_error_not_a_crash(db, make_conn):
+    ok, printed, _ = run_prompts(make_conn(), "adm\ud800in", PASSWORD, PASSWORD)
+    assert ok is False
+    assert printed == [USERNAME_ERROR]
+    assert count(db, "admins") == 0
