@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Vendor Onboarding Portal",
-    "description": "API for the Vendor Onboarding Portal. Start the API from backend/ with `uvicorn app.main:app --reload`, then set baseUrl if it is not http://localhost:8000. Errors come back as 422 with {\"errors\": {field: message}}. A missing (or deleted) vendor or document is 404 with {\"error\": message}.",
+    "description": "API for the Vendor Onboarding Portal. Start the API from backend/ with `uvicorn app.main:app --reload`, then set baseUrl if it is not http://localhost:8000. Errors come back as 422 with {\"errors\": {field: message}}. A missing (or deleted) vendor or document is 404 with {\"error\": message}. Sign in first: run Log in once. Postman keeps the session cookie (vp_session) and sends it with every other request, for 8 hours or until Log out. Signed out, every request except Log in and Log out answers 401 with {\"error\": \"Please sign in.\"}. Create an admin first with `python -m app.create_admin` (backend folder).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -21,6 +21,56 @@
     }
   ],
   "item": [
+    {
+      "name": "Log in",
+      "request": {
+        "method": "POST",
+        "description": "Run this first. Body: {\"username\", \"password\"} as JSON; use an admin made with `python -m app.create_admin`. The username ignores case and spaces around it; the password does not. 200 returns {\"username\"} as stored and sets the vp_session cookie (HttpOnly, 8 hours). Postman keeps that cookie and sends it with the other requests in this collection. 401 {\"error\": \"Wrong username or password.\"} for a wrong name or password (the same answer for both). 422 field errors if a field is missing or blank.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"your-password\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "login"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Who am I",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "200 {\"username\"} of the signed-in admin, or 401 {\"error\": \"Please sign in.\"}.",
+        "url": {
+          "raw": "{{baseUrl}}/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "me"
+          ]
+        }
+      },
+      "response": []
+    },
     {
       "name": "Create vendor",
       "request": {
@@ -390,7 +440,7 @@
       "request": {
         "method": "GET",
         "header": [],
-        "description": "One page of the audit log: every vendor created, edited or deleted, 20 per page, newest first. Each item has id, vendor_id, vendor_name, action (CREATE, UPDATE or DELETE), changed_by (\"admin\" until there is a login), changed_at and changes. changes is null for CREATE and DELETE; for UPDATE it lists only what changed, e.g. {\"fields\": {\"city\": {\"old\": \"Pune\", \"new\": \"Mumbai\"}}, \"documents\": {\"PAN_CARD\": \"replaced\"}}. Deleted vendors' rows stay in the log. A page past the end returns items: []; a bad page is 422 with the same message as List vendors.",
+        "description": "One page of the audit log: every vendor created, edited or deleted, 20 per page, newest first. Each item has id, vendor_id, vendor_name, action (CREATE, UPDATE or DELETE), changed_by (the username of the admin who made the change), changed_at and changes. changes is null for CREATE and DELETE; for UPDATE it lists only what changed, e.g. {\"fields\": {\"city\": {\"old\": \"Pune\", \"new\": \"Mumbai\"}}, \"documents\": {\"PAN_CARD\": \"replaced\"}}. Deleted vendors' rows stay in the log. A page past the end returns items: []; a bad page is 422 with the same message as List vendors.",
         "url": {
           "raw": "{{baseUrl}}/audit-log?page=1",
           "host": [
@@ -405,6 +455,24 @@
               "value": "1",
               "description": "Optional, default 1. A whole number of 1 or more."
             }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Log out",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "description": "Ends the session on the server and clears the cookie. Always 204 with no body, even when already signed out. After this, the other requests answer 401.",
+        "url": {
+          "raw": "{{baseUrl}}/logout",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "logout"
           ]
         }
       },
