@@ -15,6 +15,7 @@ Built as an internship assignment (21–23 December 2026) by Angad, with a team 
 - [x] **Delete** a vendor (soft delete) after a confirmation
 - [x] **Export** the vendors shown (with their search and filters) to a CSV file that opens in Excel
 - [x] **Audit log**: every vendor created, edited or deleted, with who, when and what changed (old → new)
+- [x] **Admin login**: every page and every API call needs a signed-in admin
 - [x] **Validation** in the browser and on the server, with an error next to each field
 - [x] **Files**: PDF, JPG or PNG only (checked by content, not by name), 2 MB at most, renamed to `vendorId_docType_timestamp.ext`
 
@@ -34,12 +35,16 @@ No UI library and no TypeScript, on purpose: the code should be easy to read and
 backend/
   schema.sql            the database (source of truth)
   add_audit_log.sql     adds the audit_log table to an existing database
+  add_auth_tables.sql   adds the admins and sessions tables to an existing database
   app/
     main.py             the HTTP routes
     vendors.py          create, list, read, edit, delete
     validation.py       cleans and checks vendor input
     files.py            file type and size checks, naming, saving
     audit.py            the audit log: what changed, writing and reading it
+    auth.py             password hashing, session tokens, username rules
+    accounts.py         admins and sessions in the database
+    create_admin.py     command to create an admin
   tests/                pytest tests
   postman/              Postman collection for every endpoint
 frontend/
@@ -48,7 +53,8 @@ frontend/
     validation.js       the browser copy of validation.py
     labels.js           the names shown for fields and document types
     components/         VendorForm (create and edit), StatusBadge, Pagination
-    pages/              list, create, detail, edit and audit log pages
+    nextPath.js         where to go after signing in (only pages on this site)
+    pages/              login, list, create, detail, edit and audit log pages
 docs/
   er-diagram.md         database design (also .png and .svg)
   flowchart.html        every flow and rule; open it in a browser
@@ -86,12 +92,18 @@ cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < bac
 
 Or open **MySQL 8.0 Command Line Client** from the Start menu and run `SOURCE C:/path/to/vendor-onboarding-portal/backend/schema.sql;` (forward slashes).
 
-This creates the `vendor_portal` database with the tables `vendors`, `documents` and `audit_log`.
+This creates the `vendor_portal` database with the tables `vendors`, `documents`, `audit_log`, `admins` and `sessions`.
 
 > **Already have a database from before the audit log (24 Dec 2026)?** Don't re-run `schema.sql`. Add only the new table, as root; this drops nothing:
 >
 > ```powershell
 > cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < backend\add_audit_log.sql'
+> ```
+>
+> **From before the admin login (28 Dec 2026)?** Add the login tables the same way; this also drops nothing:
+>
+> ```powershell
+> cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < backend\add_auth_tables.sql'
 > ```
 
 Then, in the MySQL command line client (as root), create a login for the app and a database for the tests. Pick your own password:
@@ -113,10 +125,13 @@ Copy-Item .env.example .env
 notepad .env                      # set DB_PASSWORD to the password above
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m app.create_admin       # first time only: choose your admin username and password
 .venv\Scripts\python -m uvicorn app.main:app --reload
 ```
 
 Calling `.venv\Scripts\python` directly uses the project's own Python (the "virtual environment") without activating it, which PowerShell often blocks.
+
+`create_admin` asks for a username (letters, digits, dot, underscore or dash) and a password, which is not shown as you type. Without an admin, nobody can sign in.
 
 The API runs at http://localhost:8000, with interactive docs at http://localhost:8000/docs. `.env` holds your password and is git-ignored: never commit it.
 
@@ -130,7 +145,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The backend only accepts browser requests from this address, so keep Vite's default port.
+Open http://localhost:5173 and sign in with the admin you created. The backend only accepts browser requests from this address, so keep Vite's default port. Use `localhost` (not `127.0.0.1`) for both the page and the API, or the browser will not send the sign-in cookie.
 
 > If PowerShell says running scripts is disabled, use `npm.cmd` in place of `npm` (for example `npm.cmd run dev`).
 
@@ -140,10 +155,10 @@ In a third terminal (the other two are busy running the app):
 
 ```powershell
 cd backend
-.venv\Scripts\python -m pytest -q   # about 1,300 tests; the MySQL ones are skipped if MySQL is unreachable
+.venv\Scripts\python -m pytest -q   # about 1,700 tests; the MySQL ones are skipped if MySQL is unreachable
 
 cd ..\frontend
-npm test                          # about 2,400 tests; no backend needed (fetch is faked)
+npm test                          # about 2,800 tests; no backend needed (fetch is faked)
 npm run lint
 ```
 
@@ -153,6 +168,9 @@ More detail: [`backend/README.md`](backend/README.md) and [`frontend/README.md`]
 
 | Method and path | What it does |
 |-----------------|--------------|
+| `POST /login` | Sign in with JSON `{"username", "password"}`; sets the session cookie |
+| `POST /logout` | Sign out (204) |
+| `GET /me` | The signed-in admin's username, or 401 |
 | `POST /vendors` | Register a vendor with its documents (multipart form) |
 | `GET /vendors?page=&search=&category=&status=` | The vendor list |
 | `GET /vendors/export?search=&category=&status=` | Every matching vendor as a `vendors.csv` download |
@@ -162,13 +180,13 @@ More detail: [`backend/README.md`](backend/README.md) and [`frontend/README.md`]
 | `DELETE /vendors/{id}` | Soft delete (204, no body) |
 | `GET /documents/{id}` | View a document; add `?download=1` to download it |
 
-Errors have one shape each: a 422 is `{"errors": {"field": "message"}}`, so the form can show each message next to its field, and a 404 is `{"error": "message"}`.
+Errors have one shape each: a 422 is `{"errors": {"field": "message"}}`, so the form can show each message next to its field, and a 401 or 404 is `{"error": "message"}`. Every endpoint except `/login` and `/logout` answers 401 "Please sign in." without a signed-in admin.
 
 **Postman:** import [`backend/postman/vendor-portal.postman_collection.json`](backend/postman/vendor-portal.postman_collection.json). It has every endpoint. Full rules for each endpoint: [`backend/README.md`](backend/README.md#endpoints).
 
 ## Database design
 
-Two tables: `vendors` and `documents`. One vendor has many documents, at most one of each type.
+Five tables. `vendors` and `documents`: one vendor has many documents, at most one of each type. `audit_log`: one row per create, edit or delete. `admins` and `sessions`: who can sign in, and who is signed in now.
 
 ![ER diagram](docs/er-diagram.png)
 
@@ -218,6 +236,7 @@ These were agreed with the mentor or decided during the build. The full list, wi
 - **Search ignores case and accents:** `cafe` finds "Café".
 - **Files are served through the server by document id**, never by their path on disk.
 - **After a delete, the app shows the plain vendor list**; Back returns to the filtered list.
+- **Admin login uses a session cookie** (HttpOnly, 8 hours) backed by a `sessions` table, so logging out really ends the session. Passwords are stored only as scrypt hashes. Usernames allow only letters, digits, dot, underscore and dash, and the login page says so.
 
 ## How it was built
 

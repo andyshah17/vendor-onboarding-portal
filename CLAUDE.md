@@ -54,7 +54,7 @@ Vendor Onboarding Portal, an internship assignment. An admin registers vendors, 
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c), edit (T6d), delete (T6f) the Export CSV link (T8a) and the audit log page (T8b) done; no UI library, no TypeScript (decided 2026-12-22) |
+| Frontend | React 19 + Vite, plain JavaScript, plain CSS, react-router-dom, built-in fetch; tests with Vitest + Testing Library | list (T6a), create (T6b), detail (T6c), edit (T6d), delete (T6f) the Export CSV link (T8a), the audit log page (T8b) and the login page (T8c) done; no UI library, no TypeScript (decided 2026-12-22) |
 | Backend | Python, **FastAPI** | approved by my mentor; keep core logic framework-neutral |
 | Database | MySQL 8.0 (needs 8.0.16+ for CHECKs) | local install on Windows, database `vendor_portal` |
 
@@ -64,9 +64,13 @@ My machine is **Windows**. Give PowerShell/cmd commands, not only bash.
 
 ```
 backend/
-  schema.sql              MySQL schema (vendors, documents, audit_log)
+  schema.sql              MySQL schema (vendors, documents, audit_log, admins, sessions)
   add_audit_log.sql       adds only audit_log to an existing database (drops nothing)
+  add_auth_tables.sql     adds only admins and sessions to an existing database (drops nothing)
   app/audit.py            audit log: what an edit changed, write a row, list the log
+  app/auth.py             password hashing, session tokens, username rules (no database)
+  app/accounts.py         admins and sessions in the database: add, sign in, check, sign out
+  app/create_admin.py     `python -m app.create_admin`: asks for a username and password
   app/validation.py       sanitize + validate vendor input (plain Python)
   tests/test_validation.py  pytest tests for validation.py
   pytest.ini, requirements-dev.txt
@@ -75,6 +79,8 @@ frontend/
   src/pages/              one component per page (VendorListPage.jsx, ...)
   src/components/         shared pieces (VendorForm.jsx for create and edit, StatusBadge.jsx, Pagination.jsx)
   src/labels.js           field and document names, shared by the form, detail page and audit log
+  src/nextPath.js         safe `next` after sign-in (only paths on this site)
+  src/App.jsx             routes, header, and SessionGate (every sign-in redirect)
   src/validation.js       copy of backend validation.py, same rules and messages; keep in sync
   src/ErrorBoundary.jsx   shows a message instead of a blank page on a render crash
 .claude/agents/           role agents (scrum-master, backend-dev, frontend-dev, qa-tester)
@@ -177,8 +183,18 @@ npm run lint       # oxlint
 **Audit log** (T8b, decided 2026-12-24)
 - One Audit log page for all vendors (deletes included), not a per-vendor history.
 - Create, edit and delete write their row in the same transaction as the change. An edit logs only the fields that changed (old and new) and the documents added, replaced or removed; an edit that changes nothing writes no row. Never file paths.
-- "Who" is `admin` until the admin login (T8c).
+- "Who" is the signed-in admin's username. Rows written before the login (T8c) say `admin`.
 - The page lists changes in form order (MySQL re-sorts JSON keys).
+
+**Admin login** (T8c, decided 2026-12-24 and 2026-12-28)
+- A random session token in an HttpOnly, SameSite=Lax cookie `vp_session`, 8 hours. The `sessions` table stores only its SHA-256, so logging out really ends it. `Secure` is set by `COOKIE_SECURE` in `.env` (false for local http).
+- Passwords are stored only as scrypt hashes. A wrong name and a wrong password give the same 401 "Wrong username or password." in about the same time. No lock-out after many tries (known limit).
+- Usernames: letters, digits, dot, underscore or dash only. Anything else at `/login` is a 422 with that message, before the database is asked, and the login page checks the same rule (the case-insensitive collation would otherwise let `ádmin1` match `admin1`).
+- Every route depends on `require_admin` (401 `{"error": "Please sign in."}`) except `/login` and `/logout`. `/docs` stays open.
+- Admins are made only with `python -m app.create_admin`; there is no sign-up page. Agents never run it against `vendor_portal`.
+- Tests: a conftest override signs every test in as `admin`, except tests marked `real_login`.
+- Frontend: `credentials: 'include'` on every fetch; a 401 mid-use shows "Your session ended. Please sign in again."; if `/me` fails, a "Try again" button; `next` is used only when it is a path on this site.
+- Page and API must use the same host name (`localhost`), or the browser drops the cookie.
 
 **Backend design**
 - Insert the vendor inside a transaction **before** saving files (the filename needs the vendor id: `vendorId_docType_timestamp.ext`). On failure: roll back and delete any newly written files.
@@ -209,7 +225,7 @@ If a new question comes up, list it here instead of deciding it.
 (b) The import also takes a ZIP of files named by PAN number.
 (c) Skip the import feature.
 
-## Status (2026-12-23)
+## Status (2026-12-28)
 
 Done and merged: repo skeleton, `schema.sql`, `validation.py` + tests, ER diagram, flowchart, this file, GST number unique in the schema, agent team (PR 7), file handling `app/files.py` (PR 8). Local database has the unique GST key (checked 2026-12-22).
 Backend complete: create (PR 9), list/detail/document view and download (PR 10), edit and soft delete (T5 PR). All six endpoints are in the Postman collection and `backend/README.md`.
@@ -220,4 +236,4 @@ Edit page: `validateEditFiles` in `validation.js` copies `check_edit_files` in `
 Detail page: only all-digit ids are sent to the server; anything else shows "Vendor not found" without a request. "Vendor created." shows once and is cleared from the history entry (decided 2026-12-23).
 `frontend/src/validation.js` is a hand-made copy of `validation.py`: if a rule or message changes in one, change the other and its tests. One accepted exception (decided 2026-12-23, T6e): the `<script>`/`<style>` matcher uses JavaScript's own case and space rules, so crafted input with rare Unicode (İ ı ſ, non-English letters or digits right after the tag name, rare spaces before `>`) can be cleaned differently in the browser; the server stays the final check.
 T7 (README, `frontend/README.md`, the discussion doc, `docs/demo-script.md`) in the T7 PR. Next: I take the 7 screenshots (names in `docs/demo-script.md`) for a small follow-up PR, and practise the demo. See `docs/board.md`.
-Bonus: T8a (CSV export) merged (PR 21). T8b (audit log) merged (PR 22); `audit_log` added to `vendor_portal` with `add_audit_log.sql` (checked 2026-12-24). The `Object.hasOwn` label fix for the VendorForm error summary is in its own PR. Bonus order T8a → T8b audit log → T8c login → T8d import (waits on the mentor question). CSV only, no Excel (decided 2026-12-24).
+Bonus: T8a (CSV export) merged (PR 21). T8b (audit log) merged (PR 22); `audit_log` added to `vendor_portal` with `add_audit_log.sql` (checked 2026-12-24). The `Object.hasOwn` label fix for the VendorForm error summary merged (PR 23). T8c (admin login) in its PR; after merging, I run `add_auth_tables.sql` as root, then `.venv\Scripts\python -m app.create_admin` from `backend`. Bonus order T8a → T8b audit log → T8c login → T8d import (waits on the mentor question). CSV only, no Excel (decided 2026-12-24).

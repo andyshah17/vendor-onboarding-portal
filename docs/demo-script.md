@@ -1,10 +1,10 @@
 # Demo script (5 to 10 minutes)
 
-A walkthrough of the Vendor Onboarding Portal: what to click, in what order, and what to say. Times are a guide; the whole run is about 8 minutes.
+A walkthrough of the Vendor Onboarding Portal: what to click, in what order, and what to say. Times are a guide; the whole run is about 9 minutes.
 
 ## Before you start
 
-1. Start the backend and the frontend (see the [README](../README.md#setup)) and open http://localhost:5173.
+1. Start the backend and the frontend (see the [README](../README.md#setup)) and open http://localhost:5173. Sign in with your admin before the demo starts (step 8 shows signing out and in again).
 2. Have three small files ready (each under 2 MB): a PDF, a JPG or PNG, and a text file renamed to `fake.pdf` (to show the real type check).
 3. Have about 12 vendors in the list, so the list shows two pages. Add them through the app beforehand, with a mix of categories and statuses, and one name with an accent, such as "Café Supplies".
 4. Use made-up details. A deleted vendor's email, PAN and GST number stay taken, so keep a few spare ones, such as PAN `ZZZZZ9999Z` and email `demo@example.com`.
@@ -53,10 +53,16 @@ Say: vendors used to send their details and documents by email, which is slow an
 
 ## 7. How it is built (1.5 minutes)
 
-1. **Database:** show the [ER diagram](er-diagram.md). Two tables, one vendor to many documents, at most one of each type. `CHECK` constraints and unique keys back up the code.
-2. **API:** open http://localhost:8000/docs or the Postman collection. Six endpoints, and one error shape for field errors, so the form can show each message next to its field.
-3. **Tests:** about 1,300 backend and 2,400 frontend tests. The browser's copy of the validation was checked against the server's Python code.
+1. **Database:** show the [ER diagram](er-diagram.md). `vendors` and `documents`: one vendor to many documents, at most one of each type. Plus `audit_log`, `admins` and `sessions` for the bonus features. `CHECK` constraints and unique keys back up the code.
+2. **API:** open http://localhost:8000/docs or the Postman collection. Eleven endpoints, and one error shape for field errors, so the form can show each message next to its field.
+3. **Tests:** about 1,700 backend and 2,800 frontend tests. The browser's copy of the validation was checked against the server's Python code.
 4. **Process:** a team of Claude Code agents (tech lead, backend and frontend developers, QA tester, scrum master). Every task had an approved plan, a QA round and a pull request that Angad reviewed and merged. Show [`board.md`](board.md) and the list of pull requests on GitHub.
+
+## 8. Bonus features (1 minute)
+
+1. **Export:** on the list, with a search or filter on, click **Export CSV**. Open the file in Excel: it has exactly the vendors shown.
+2. **Audit log:** open **Audit log** in the header. The edit from step 5 is there, with your username, the time, and each changed field as old → new. Say: the row is written in the same transaction as the change, so the log can't miss one.
+3. **Log out:** click **Log out**. The login page opens; any page you try now sends you back to it, and the API answers "Please sign in." Sign in again: the vendor list opens. (If a session runs out in the middle of work, signing in returns you to the page you were on.) Say: passwords are stored only as scrypt hashes, and the session lives in a table, so logging out really ends it.
 
 ## Likely questions
 
@@ -67,7 +73,8 @@ Say: vendors used to send their details and documents by email, which is slow an
 | Why check on both sides? | The browser gives quick feedback; the server is the real guard, because anyone can send a request without the browser. |
 | What if two people save at once? | The database's unique keys are the final guard, and a clash gives the same field error. Create and edit retry once if MySQL reports a deadlock. |
 | Why FastAPI and not Django? | It makes us write validation and file handling by hand, which was the learning goal, and gives a real API for Postman. |
-| What would you add next? | Admin login, an audit log, CSV export and import (the bonus list). |
+| What would you add next? | CSV import (waiting on a decision about PAN card files), and a lock-out after many wrong passwords. |
+| How is an admin created? | Only from the command line, with `python -m app.create_admin`. There is no sign-up page, so nobody can make themselves an admin. |
 
 ## Screenshot list for the README
 
