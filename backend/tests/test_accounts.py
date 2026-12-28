@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app import accounts
+from app import accounts, create_admin
 from app.accounts import (
     USERNAME_TAKEN,
     add_admin,
@@ -255,3 +255,97 @@ def test_deleting_an_admin_ends_their_sessions(db, make_conn):
     with db.cursor() as cur:
         cur.execute("DELETE FROM admins")
     assert count(db, "sessions") == 0
+
+
+# ---------------------------------------------------------------------------
+# create_admin.py (the command that adds an admin)
+#
+# The prompts are driven with stand-in input functions and the TEST
+# database, never the real one.
+# ---------------------------------------------------------------------------
+
+def answers(*values):
+    """A stand-in for input()/getpass(): returns the values in order and
+    records each prompt."""
+    remaining = list(values)
+    prompts = []
+
+    def ask(prompt=""):
+        prompts.append(prompt)
+        return remaining.pop(0)
+
+    ask.prompts = prompts
+    return ask
+
+
+def run_prompts(conn, username, password, again):
+    printed = []
+    ask_secret = answers(password, again)
+    ok = create_admin.prompt_new_admin(conn, answers(username), ask_secret, printed.append)
+    return ok, printed, ask_secret.prompts
+
+
+def test_create_admin_saves_the_admin_and_says_so(db, make_conn):
+    ok, printed, _ = run_prompts(make_conn(), "  Angad  ", PASSWORD, PASSWORD)
+    assert ok is True
+    assert printed == ["Admin Angad created."]
+    assert admin_rows(db)[0]["username"] == "Angad"
+
+
+def test_create_admin_asks_for_the_password_twice_with_getpass(db, make_conn):
+    _, _, secret_prompts = run_prompts(make_conn(), "angad", PASSWORD, PASSWORD)
+    assert secret_prompts == ["Password: ", "Password again: "]
+
+
+def test_create_admin_mismatched_passwords_save_nothing(db, make_conn):
+    ok, printed, _ = run_prompts(make_conn(), "angad", PASSWORD, "Secret124")
+    assert ok is False
+    assert printed == [create_admin.PASSWORDS_DIFFER]
+    assert count(db, "admins") == 0
+
+
+def test_create_admin_taken_username_prints_the_error(db, make_conn):
+    add_admin(make_conn(), "angad", PASSWORD)
+    ok, printed, _ = run_prompts(make_conn(), "ANGAD", PASSWORD, PASSWORD)
+    assert ok is False
+    assert printed == [USERNAME_TAKEN]
+    assert count(db, "admins") == 1
+
+
+def test_create_admin_prints_every_validation_error(db, make_conn):
+    ok, printed, _ = run_prompts(make_conn(), "a", "short", "short")
+    assert ok is False
+    assert printed == [
+        "Username must be 3-50 characters: letters, digits, dot, underscore or dash.",
+        "Password must be 8-128 characters.",
+    ]
+    assert count(db, "admins") == 0
+
+
+def test_create_admin_main_uses_the_normal_database_setting(
+        db, make_conn, test_settings, monkeypatch):
+    # main() must open DB_NAME (the real database when run by hand). Here
+    # the connection is swapped for a test one, so nothing real is touched.
+    opened = []
+
+    def fake_connection(database, settings):
+        opened.append(database)
+        return make_conn()
+
+    monkeypatch.setattr(create_admin, "get_connection", fake_connection)
+    monkeypatch.setattr("builtins.input", answers("angad"))
+    monkeypatch.setattr(create_admin, "getpass", answers(PASSWORD, PASSWORD))
+    with pytest.raises(SystemExit) as stopped:
+        create_admin.main()
+    assert stopped.value.code == 0
+    assert opened == [create_admin.load_settings().db_name]
+    assert count(db, "admins") == 1
+
+
+def test_create_admin_main_exits_with_1_on_an_error(db, make_conn, monkeypatch):
+    monkeypatch.setattr(create_admin, "get_connection", lambda database, settings: make_conn())
+    monkeypatch.setattr("builtins.input", answers("angad"))
+    monkeypatch.setattr(create_admin, "getpass", answers(PASSWORD, "different"))
+    with pytest.raises(SystemExit) as stopped:
+        create_admin.main()
+    assert stopped.value.code == 1
