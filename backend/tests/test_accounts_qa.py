@@ -171,3 +171,11 @@ def test_create_admin_never_prints_the_password(db, make_conn):
     ok, printed = run_prompts(make_conn(), "angad", PASSWORD, PASSWORD)
     assert ok is True
     assert all(PASSWORD not in line for line in printed)
+
+
+def test_create_admin_password_with_a_lone_surrogate_saves_nothing(db, make_conn):
+    bad = "Secret\ud800123"
+    ok, printed = run_prompts(make_conn(), "angad", bad, bad)
+    assert ok is False
+    assert printed == ["Password contains a character that cannot be saved."]
+    assert count(db, "admins") == 0

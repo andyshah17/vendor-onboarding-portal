@@ -192,11 +192,16 @@ def test_a_password_with_spaces_around_it_is_not_trimmed(client, admin):
     assert login(client, password=f" {PASSWORD} ").status_code == 401
 
 
-# Usernames are ASCII only (auth.USERNAME_RE) and the decided rule is
-# "case and spaces around it do not matter". A name that differs in any
-# other way is another name. MySQL's utf8mb4_0900_ai_ci collation also
-# ignores accents, folds Devanagari digits to ASCII ones and skips NUL,
-# so these sign in as "admin1" today.
+# Usernames are ASCII only (auth.USERNAME_RE). MySQL's utf8mb4_0900_ai_ci
+# collation ignores accents, folds Devanagari digits to ASCII ones and
+# skips NUL, so without a check these would sign in as "admin1".
+# Decided 2026-12-28 (Angad): such a name gets a 422 that says which
+# characters are allowed, and never signs in.
+CHARACTERS_ERROR = {"errors": {
+    "username": "Username can only contain letters, digits, dot, underscore or dash."
+}}
+
+
 @pytest.mark.parametrize("typed", [
     "admin\u0967",     # Devanagari digit one
     "\u00e1dmin1",     # a with an accent
@@ -204,7 +209,25 @@ def test_a_password_with_spaces_around_it_is_not_trimmed(client, admin):
 ])
 def test_a_name_differing_beyond_case_and_spaces_does_not_sign_in(client, make_conn, typed):
     assert add_admin(make_conn(), "admin1", PASSWORD) == {}
-    assert login(client, username=typed).status_code == 401
+    resp = login(client, username=typed)
+    assert resp.status_code == 422
+    assert resp.json() == CHARACTERS_ERROR
+    assert "set-cookie" not in resp.headers
+
+
+def test_a_refused_name_does_not_purge_expired_sessions(client, db, admin):
+    # The 422 comes before any database work, so even the clean-up of
+    # expired sessions (done on a successful login) does not run.
+    login(client)
+    with db.cursor() as cur:
+        cur.execute("UPDATE sessions SET expires_at = %s", (datetime.now() - timedelta(hours=1),))
+    assert login(client, username="\u00e1ngad").status_code == 422
+    assert count(db, "sessions") == 1
+
+
+@pytest.mark.parametrize("typed", ["  Angad  ", "Angad\n", "\tANGAD"])
+def test_allowed_characters_with_white_space_around_still_sign_in(client, admin, typed):
+    assert login(client, username=typed).status_code == 200
 
 
 @pytest.mark.parametrize("value", [None, 123, True, ["Angad"], {"a": 1}])
@@ -254,6 +277,19 @@ def test_a_lone_surrogate_in_the_login_is_refused_not_a_500(client, admin, body)
     resp = post_raw(client, body)
     assert resp.status_code in (401, 422), resp.status_code
     assert "set-cookie" not in resp.headers
+
+
+def test_a_lone_surrogate_password_is_the_usual_wrong_login(client, db, admin):
+    resp = post_raw(client, b'{"username": "Angad", "password": "Secret\\ud800123"}')
+    assert resp.status_code == 401
+    assert resp.json() == WRONG
+    assert count(db, "sessions") == 0
+
+
+def test_a_lone_surrogate_username_gets_the_characters_message(client, admin):
+    resp = post_raw(client, b'{"username": "Ang\\udfffad", "password": "Secret123"}')
+    assert resp.status_code == 422
+    assert resp.json() == CHARACTERS_ERROR
 
 
 # ---------------------------------------------------------------------------
