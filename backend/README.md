@@ -180,6 +180,13 @@ How the login works:
   whenever someone signs in.
 - `POST /logout` deletes the session on the server, so the old cookie
   stops working at once.
+- A username with any character other than letters, digits, dot,
+  underscore or dash gets 422 "Username can only contain letters, digits,
+  dot, underscore or dash." at login, before the database is asked.
+- Open the page and the API with the same host name: `localhost` for both
+  (the default). With the page on `localhost:5173` and the API on
+  `127.0.0.1:8000`, the browser does not send the cookie back, and you are
+  sent straight back to the login page.
 - Known limit: there is no lock-out or slow-down after many wrong
   passwords. scrypt makes each guess slow, but a long password is still
   the real protection.
