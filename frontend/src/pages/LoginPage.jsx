@@ -7,9 +7,20 @@ export const USERNAME_REQUIRED = 'Enter your username.'
 export const PASSWORD_REQUIRED = 'Enter your password.'
 export const SESSION_ENDED_MESSAGE = 'Your session ended. Please sign in again.'
 
+// Which characters a username may have, so the page can say so before
+// sending. Copies USERNAME_RE and LOGIN_USERNAME_CHARACTERS in
+// backend/app/auth.py: keep them in sync. Only plain English letters
+// (A-Z, a-z), digits 0-9, dot, underscore and dash; an accent, another
+// script's digit, a space inside the name, "@" or an emoji is refused.
+// The length is not checked here, as on the server at sign-in: a wrong
+// length simply finds no admin (the usual "Wrong username or password.").
+const USERNAME_RE = /^[A-Za-z0-9._-]+$/
+export const USERNAME_CHARACTERS = 'Username can only contain letters, digits, dot, underscore or dash.'
+
 function checkLogin(username, password) {
   const errors = {}
   if (username.trim() === '') errors.username = USERNAME_REQUIRED
+  else if (!USERNAME_RE.test(username.trim())) errors.username = USERNAME_CHARACTERS
   if (password.trim() === '') errors.password = PASSWORD_REQUIRED
   return errors
 }

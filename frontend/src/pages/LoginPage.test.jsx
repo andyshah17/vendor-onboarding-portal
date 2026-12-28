@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { NETWORK_ERROR } from '../api'
 import { jsonResponse, mockFetch } from '../test/fetchMock'
-import LoginPage, { PASSWORD_REQUIRED, SESSION_ENDED_MESSAGE, USERNAME_REQUIRED } from './LoginPage'
+import LoginPage, {
+  PASSWORD_REQUIRED,
+  SESSION_ENDED_MESSAGE,
+  USERNAME_CHARACTERS,
+  USERNAME_REQUIRED,
+} from './LoginPage'
 
 // The page needs no router: where to go after signing in is App's job.
 function renderPage(props = {}) {
@@ -51,6 +56,43 @@ describe('LoginPage', () => {
     expect(screen.getByText(PASSWORD_REQUIRED)).toBeInTheDocument()
     expect(screen.queryByText(USERNAME_REQUIRED)).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('the allowed-characters message is the one the server sends', () => {
+    expect(USERNAME_CHARACTERS).toBe('Username can only contain letters, digits, dot, underscore or dash.')
+  })
+
+  // One of each kind of character the server refuses (backend/app/auth.py).
+  it.each([
+    ['an accent', 'andré'],
+    ['a Devanagari digit', 'admin\u0967'],
+    ['a space inside', 'first last'],
+    ['an @', 'angad@example.com'],
+    ['an emoji', 'angad\u{1F600}'],
+  ])('a username with %s shows which characters are allowed and sends nothing', async (_kind, username) => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse({ username: 'Angad' })))
+    renderPage()
+    await signIn(username, 'secret')
+    expect(usernameInput()).toHaveAccessibleDescription(USERNAME_CHARACTERS)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a username of letters, digits, dot, underscore and dash is sent as typed, spaces around it included', async () => {
+    const fetchMock = mockFetch(() => Promise.resolve(jsonResponse({ username: 'first.last_1-x' })))
+    const { onSignedIn } = renderPage()
+    await signIn('  first.last_1-x  ', 'secret')
+    expect(screen.queryByText(USERNAME_CHARACTERS)).toBeNull()
+    // The server trims it, the same as the check above does.
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).username).toBe('  first.last_1-x  ')
+    expect(onSignedIn).toHaveBeenCalledWith('first.last_1-x')
+  })
+
+  it("the server's 422 about the characters shows under the Username field", async () => {
+    mockFetch(() => Promise.resolve(jsonResponse({ errors: { username: USERNAME_CHARACTERS } }, 422)))
+    renderPage()
+    await signIn('Angad', 'secret')
+    expect(usernameInput()).toHaveAccessibleDescription(USERNAME_CHARACTERS)
+    expect(passwordInput()).not.toHaveAccessibleDescription()
   })
 
   it('on success sends the typed values and reports the name the server sent', async () => {
