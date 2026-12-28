@@ -5,6 +5,15 @@ import { describe, expect, it } from 'vitest'
 import App, { AppRoutes } from './App'
 import { auditEntry, jsonResponse, listPage, mockFetch, vendor } from './test/fetchMock'
 
+// A fetch mock for a signed-in admin: GET /me answers "Angad", every
+// other request goes to `answer` (App asks /me before showing a page).
+function signedIn(answer) {
+  return (url, options) => {
+    if (url.endsWith('/me')) return Promise.resolve(jsonResponse({ username: 'Angad' }))
+    return answer(url, options)
+  }
+}
+
 function renderAt(url) {
   return render(
     <MemoryRouter initialEntries={[url]}>
@@ -71,9 +80,10 @@ describe('header navigation', () => {
     )
   }
 
-  // Every answer is an empty list: enough for the list and the audit log.
+  // Signed in as Angad (GET /me), and every other answer is an empty
+  // list: enough for the list and the audit log.
   function answerEmptyLists() {
-    mockFetch(() => Promise.resolve(jsonResponse(listPage([]))))
+    mockFetch(signedIn(() => Promise.resolve(jsonResponse(listPage([])))))
   }
 
   const mainNav = () => screen.getByRole('navigation', { name: 'Main' })
@@ -107,7 +117,7 @@ describe('header navigation', () => {
     expect(within(mainNav()).getByRole('link', { name: 'Audit log' })).not.toHaveAttribute('aria-current')
     unmount()
 
-    mockFetch(() => Promise.resolve(jsonResponse(vendor({ id: 5, documents: [] }))))
+    mockFetch(signedIn(() => Promise.resolve(jsonResponse(vendor({ id: 5, documents: [] })))))
     renderAppAt('/vendors/5')
     await screen.findByRole('heading', { name: /Vendor 5/ })
     expect(within(mainNav()).getByRole('link', { name: 'Vendors' })).toHaveAttribute('aria-current', 'page')
